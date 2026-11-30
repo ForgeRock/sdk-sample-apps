@@ -30,13 +30,18 @@ class RarTokenViewModel : ViewModel() {
     private val _state = MutableStateFlow(RarTokenState())
     val state = _state.asStateFlow()
 
-    /** The running load, cancelled by [reset] so it cannot write state after a clear. */
-    private var loadJob: Job? = null
+    /**
+     * The one running operation (a load or a revoke). Starting a new operation or calling
+     * [reset] cancels it, so a superseded operation never writes to the screen: once
+     * cancelled, its coroutine throws at its next suspend point and never reaches the
+     * state write.
+     */
+    private var job: Job? = null
 
     /** Loads the RAR token and updates the state with it, an error, or a status message. */
     fun accessToken() {
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
+        job?.cancel()
+        job = viewModelScope.launch {
             try {
                 val user = RarClientStore.client.user()
                 if (user == null) {
@@ -78,7 +83,8 @@ class RarTokenViewModel : ViewModel() {
      * storage; the standard client's token and the browser session are not affected.
      */
     fun revoke() {
-        viewModelScope.launch {
+        job?.cancel()
+        job = viewModelScope.launch {
             try {
                 RarClientStore.client.user()?.revoke()
                 Logger.STANDARD.i("RAR token revoked")
@@ -100,8 +106,8 @@ class RarTokenViewModel : ViewModel() {
 
     /** Clears the screen back to its initial, empty state. */
     fun reset() {
-        loadJob?.cancel()
-        loadJob = null
+        job?.cancel()
+        job = null
         _state.update { RarTokenState() }
     }
 }
