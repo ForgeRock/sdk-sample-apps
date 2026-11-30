@@ -13,6 +13,7 @@ import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.oidc.AuthorizationDetail
 import com.pingidentity.oidc.User
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -150,13 +151,20 @@ class RarLoginViewModel : ViewModel() {
                         "authorization_details types: ${details.joinToString(", ") { it.type }}"
                 )
 
-                RarClientStore.apply(
-                    RarClientOptions(
-                        par = parEnabled.value,
-                        authorizationDetails =
-                            if (delivery.value == Delivery.CLIENT_CONFIG) details else null,
+                try {
+                    RarClientStore.apply(
+                        RarClientOptions(
+                            par = parEnabled.value,
+                            authorizationDetails =
+                                if (delivery.value == Delivery.CLIENT_CONFIG) details else null,
+                        )
                     )
-                )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update { RarLoginState.Failure(e) }
+                    return@launch
+                }
                 val perTransaction =
                     if (delivery.value == Delivery.PER_TRANSACTION) details else null
 

@@ -10,6 +10,8 @@ package com.pingidentity.samples.oidc.app.rar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,7 +82,9 @@ fun RarToken(rarTokenViewModel: RarTokenViewModel = viewModel<RarTokenViewModel>
             GrantedDetailsCard(token)
         }
 
-        Row(
+        // FlowRow wraps on narrow displays / enlarged text, so every action stays reachable.
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {

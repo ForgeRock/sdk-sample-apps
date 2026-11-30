@@ -11,8 +11,8 @@ import com.pingidentity.oidc.AuthorizationDetail
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Thrown when the user-entered `authorization_details` text cannot be turned into
@@ -65,7 +65,7 @@ object RarJson {
                     "Every authorization_details entry must be a JSON object."
                 )
             }
-            val type = runCatching { entry["type"]?.jsonPrimitive?.content }.getOrNull()
+            val type = (entry["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (type.isNullOrEmpty()) {
                 throw RarDecodeException(
                     "authorization_details entries require a non-empty 'type' field."

@@ -41,13 +41,19 @@ object RarClientStore {
     /** The DataStore file that holds the RAR token, kept apart from the default token file. */
     const val STORAGE_FILE_NAME = "ACCESS_TOKEN_STORAGE_RAR"
 
+    /** The client and the options it was built with, published together atomically. */
+    private data class State(val options: RarClientOptions, val client: OidcWebClient)
+
+    @Volatile
+    private var state = State(RarClientOptions(), makeClient(RarClientOptions()))
+
     /** The client for the current [options]. */
-    var client: OidcWebClient = makeClient(RarClientOptions())
-        private set
+    val client: OidcWebClient
+        get() = state.client
 
     /** The options the current [client] was built with. */
-    var options: RarClientOptions = RarClientOptions()
-        private set
+    val options: RarClientOptions
+        get() = state.options
 
     /**
      * Makes [options] current, building a new client only when they differ from the current
@@ -55,11 +61,12 @@ object RarClientStore {
      * reuse the client (and its persisted token).
      */
     fun apply(options: RarClientOptions) {
-        if (options == this.options) return
-        client = makeClient(options)
-        this.options = options
+        val current = state
+        if (options == current.options) return
+        state = State(options, makeClient(options))
     }
 
+    //TODO Update configuration
     /**
      * Builds a client that authenticates as the RAR OAuth 2.0 client, keeps its token in
      * [STORAGE_FILE_NAME], and applies [options].
@@ -68,10 +75,10 @@ object RarClientStore {
         OidcWebClient {
             logger = Logger.STANDARD
             module(Oidc) {
-                clientId = "rarClientVibhor"
-                discoveryEndpoint = "https://openam-sdks.forgeblocks.com/am/oauth2/alpha/.well-known/openid-configuration"
-                scopes = mutableSetOf("openid", "profile")
-                redirectUri = "org.forgerock.demo:/oauth2redirect"
+                clientId = "<RAR Client ID>"
+                discoveryEndpoint = "<Discovery Endpoint>"
+                scopes = mutableSetOf("<scope1>", "<scope2>", "...")
+                redirectUri = "<Redirect URI>"
                 par = options.par
                 authorizationDetails = options.authorizationDetails.orEmpty()
                 storage {

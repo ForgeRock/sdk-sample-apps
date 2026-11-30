@@ -10,6 +10,8 @@ package com.pingidentity.samples.oidc.app.rar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -191,6 +193,7 @@ private fun StatusCard(parEnabled: Boolean, delivery: Delivery) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PresetPicker(
     presets: List<RarPreset>,
@@ -199,7 +202,8 @@ private fun PresetPicker(
 ) {
     Column {
         Text("Preset", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // FlowRow wraps on narrow displays / enlarged text, so every preset stays reachable.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             presets.forEach { preset ->
                 FilterChip(
                     selected = preset == selected,

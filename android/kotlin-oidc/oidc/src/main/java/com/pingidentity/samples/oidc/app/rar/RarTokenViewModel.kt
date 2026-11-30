@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -29,9 +30,13 @@ class RarTokenViewModel : ViewModel() {
     private val _state = MutableStateFlow(RarTokenState())
     val state = _state.asStateFlow()
 
+    /** The running load, cancelled by [reset] so it cannot write state after a clear. */
+    private var loadJob: Job? = null
+
     /** Loads the RAR token and updates the state with it, an error, or a status message. */
     fun accessToken() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 val user = RarClientStore.client.user()
                 if (user == null) {
@@ -95,6 +100,8 @@ class RarTokenViewModel : ViewModel() {
 
     /** Clears the screen back to its initial, empty state. */
     fun reset() {
+        loadJob?.cancel()
+        loadJob = null
         _state.update { RarTokenState() }
     }
 }
