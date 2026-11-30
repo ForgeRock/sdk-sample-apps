@@ -31,17 +31,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Restore Cached Playwright browsers
-        uses: actions/cache@v6
-        id: playwright-cache
-        env:
-          playwright-cache-name: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ env.playwright-cache-name }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install Playwright browsers (cache miss)
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Playwright browsers
         run: npx playwright install
 
       - name: E2E Tests - Shard ${{ matrix.shardIndex }} of 4
