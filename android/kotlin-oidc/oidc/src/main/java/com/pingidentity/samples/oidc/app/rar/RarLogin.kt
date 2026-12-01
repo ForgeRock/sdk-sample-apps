@@ -7,6 +7,7 @@
 
 package com.pingidentity.samples.oidc.app.rar
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -39,8 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
@@ -106,6 +107,9 @@ fun RarLogin(
             }
 
             state is RarLoginState.Failure -> {
+                // Captured once, as on the Success branch above: `state` is a delegated
+                // read, so casting inline could observe a different value than the branch
+                // matched on.
                 val failure = state as RarLoginState.Failure
                 ResultCard(
                     icon = "✗",
@@ -170,7 +174,7 @@ private fun StatusCard(parEnabled: Boolean, delivery: Delivery) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
         modifier = Modifier.fillMaxWidth(),
-        border = androidx.compose.foundation.BorderStroke(2.dp, Color.Black),
+        border = BorderStroke(2.dp, Color.Black),
         shape = MaterialTheme.shapes.medium,
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -220,7 +224,7 @@ private fun ParToggle(parEnabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
         modifier = Modifier.fillMaxWidth(),
-        border = androidx.compose.foundation.BorderStroke(2.dp, Color.Black),
+        border = BorderStroke(2.dp, Color.Black),
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(
@@ -245,7 +249,7 @@ private fun DeliveryPicker(delivery: Delivery, onSelect: (Delivery) -> Unit) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
         modifier = Modifier.fillMaxWidth(),
-        border = androidx.compose.foundation.BorderStroke(2.dp, Color.Black),
+        border = BorderStroke(2.dp, Color.Black),
         shape = MaterialTheme.shapes.medium,
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

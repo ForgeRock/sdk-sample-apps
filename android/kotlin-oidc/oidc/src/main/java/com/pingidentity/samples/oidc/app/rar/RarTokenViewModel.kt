@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
+import com.pingidentity.utils.Result
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +52,7 @@ class RarTokenViewModel : ViewModel() {
                     return@launch
                 }
                 when (val result = user.token()) {
-                    is com.pingidentity.utils.Result.Success -> {
+                    is Result.Success -> {
                         _state.update { RarTokenState(token = result.value) }
                         // Only the number of granted details is logged, never the token or
                         // the details.
@@ -60,7 +61,7 @@ class RarTokenViewModel : ViewModel() {
                                 "${result.value.authorizationDetails?.size ?: 0}"
                         )
                     }
-                    is com.pingidentity.utils.Result.Failure -> {
+                    is Result.Failure -> {
                         _state.update { RarTokenState(error = result.value) }
                         Logger.STANDARD.e("RAR AccessToken failed: ${result.value}")
                     }

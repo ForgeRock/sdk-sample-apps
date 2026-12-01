@@ -41,9 +41,19 @@ fun Throwable.displayMessage(): String {
     }
 
     val rest = message.removePrefix(prefix)
+    // The SDK always appends " (see <error_uri>)" at the very end of the message, so the
+    // description/URI split uses the LAST " (see " occurrence: an error_description that
+    // itself contains " (see " (e.g. "See (see spec) for details") would otherwise bleed
+    // into the URI field.
     val code = rest.substringBefore(" — ").substringBefore(" (see ").trim()
-    val description = rest.substringAfter(" — ", "").substringBefore(" (see ").trim()
-    val errorUri = rest.substringAfter(" (see ", "").removeSuffix(")").trim()
+    val description = rest
+        .substringAfter(" — ", "")
+        .substringBeforeLast(" (see ")
+        .trim()
+    val errorUri = rest
+        .substringAfterLast(" (see ", "")
+        .removeSuffix(")")
+        .trim()
 
     val headline = when (code) {
         "access_denied" ->
