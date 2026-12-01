@@ -35,6 +35,10 @@ class JourneyViewModel extends ChangeNotifier {
     return _run(() => _repository.next(current));
   }
 
+  /// Continues a suspended journey from [uri] — the link emailed by an Email Suspend node. On a
+  /// stale or malformed link [error] is set and [node] is left as it was.
+  Future<void> resume(String uri) => _run(() => _repository.resume(uri));
+
   Future<bool> signOff() async {
     try {
       final success = await _repository.signOff();
@@ -57,6 +61,10 @@ class JourneyViewModel extends ChangeNotifier {
   void refresh() => notifyListeners();
 
   Future<void> _run(Future<JourneyNode> Function() action) async {
+    // Ignore a second request while one is in flight (a double tap on a confirmation button, a
+    // polling timer firing mid-submit): the native bridge applies values to whatever node is
+    // current, so a duplicate would be answered against the wrong node.
+    if (_loading) return;
     _loading = true;
     _error = null;
     notifyListeners();

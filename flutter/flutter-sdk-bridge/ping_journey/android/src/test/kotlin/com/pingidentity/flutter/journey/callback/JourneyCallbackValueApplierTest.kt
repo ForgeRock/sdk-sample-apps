@@ -10,10 +10,12 @@ package com.pingidentity.flutter.journey.callback
 import com.pingidentity.flutter.journey.CallbackValueMessage
 import com.pingidentity.journey.callback.BooleanAttributeInputCallback
 import com.pingidentity.journey.callback.ChoiceCallback
+import com.pingidentity.journey.callback.ConfirmationCallback
 import com.pingidentity.journey.callback.KbaCreateCallback
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.NumberAttributeInputCallback
 import com.pingidentity.journey.callback.PasswordCallback
+import com.pingidentity.journey.callback.PollingWaitCallback
 import com.pingidentity.journey.callback.StringAttributeInputCallback
 import com.pingidentity.journey.callback.TermsAndConditionsCallback
 import com.pingidentity.journey.callback.TextInputCallback
@@ -108,6 +110,27 @@ class JourneyCallbackValueApplierTest {
         apply(callback, "ChoiceCallback", value = 2)
 
         assertEquals(2, callback.selectedIndex)
+    }
+
+    @Test
+    fun `applies numeric value onto ConfirmationCallback selectedIndex`() {
+        val callback = ConfirmationCallback()
+        apply(callback, "ConfirmationCallback", value = 1)
+
+        assertEquals(1, callback.selectedIndex.toInt())
+    }
+
+    @Test
+    fun `throws for PollingWaitCallback, which takes no value`() {
+        val callback = PollingWaitCallback().withType("PollingWaitCallback")
+        val node = mockNode(listOf(callback))
+
+        assertFailsWith<UnsupportedOperationException> {
+            JourneyCallbackValueApplier.apply(
+                node,
+                listOf(CallbackValueMessage(type = "PollingWaitCallback", index = 0, value = 1)),
+            )
+        }
     }
 
     @Test

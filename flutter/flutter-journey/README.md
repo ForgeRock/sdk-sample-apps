@@ -13,6 +13,12 @@ Advanced Identity Cloud authentication Journey. It demonstrates:
 - Starting a named Journey and rendering its callbacks dynamically (Name, Password, Validated
   Username/Password, Choice, KBA, Terms and Conditions, Text Input/Output, and String/Number/
   Boolean Attribute Input).
+- Flow-control callbacks, which advance on their own instead of waiting for a Next tap:
+  `ConfirmationCallback` (option buttons that submit immediately), `PollingWaitCallback` (a waiting
+  state that auto-advances after the server-specified interval) and `SuspendedTextOutputCallback`
+  (a message that holds the journey until the user opens an emailed link). The shared Next button
+  is hidden for all three.
+- Resuming a journey suspended by an Email Suspend node from the emailed link (deep link).
 - Advancing the flow (`next()`) and recovering from an `ErrorNode`/`FailureNode` via a "Try Again"
   button.
 - Retrieving the access/refresh token and userinfo after a successful login (OIDC module).
@@ -61,6 +67,69 @@ To try out the Journey Flutter sample, perform these steps:
      set programmatically from `redirectUri`, so there is no `CFBundleURLTypes` entry to add.
 6. Run the app: `flutter run` from this directory (`flutter-journey/`), or open
    `ios/Runner.xcworkspace` in Xcode / the Android project in Android Studio.
+
+## Resuming a suspended journey (deep link)
+
+A journey containing an **Email Suspend** node emails the user a link and holds at a
+`SuspendedTextOutputCallback` ("check your email"). Opening the link reopens this app, which
+continues the journey it started.
+
+1. In the journey, set the Email Suspend node's return URL (the link's target) to
+   `com.pingidentity.flutter.journey://resume`. AM appends `?suspendedId=…` to it.
+2. The app must register that scheme. Both registrations are already in this sample; change them
+   together with `ResumeLink` in [`lib/routing/resume_link.dart`](lib/routing/resume_link.dart) if
+   you use another scheme:
+   - **Android** — an intent filter on `MainActivity` in
+     [`android/app/src/main/AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml):
+
+     ```xml
+     <intent-filter>
+         <action android:name="android.intent.action.VIEW"/>
+         <category android:name="android.intent.category.DEFAULT"/>
+         <category android:name="android.intent.category.BROWSABLE"/>
+         <data android:scheme="com.pingidentity.flutter.journey" android:host="resume"/>
+     </intent-filter>
+     ```
+
+   - **iOS** — a `CFBundleURLTypes` entry in [`ios/Runner/Info.plist`](ios/Runner/Info.plist):
+
+     ```xml
+     <key>CFBundleURLTypes</key>
+     <array>
+       <dict>
+         <key>CFBundleTypeRole</key>
+         <string>Editor</string>
+         <key>CFBundleURLName</key>
+         <string>resume</string>
+         <key>CFBundleURLSchemes</key>
+         <array>
+           <string>com.pingidentity.flutter.journey</string>
+         </array>
+       </dict>
+     </array>
+     ```
+
+3. Flutter hands the inbound link to `go_router`, whose redirect in
+   [`lib/routing/router.dart`](lib/routing/router.dart) rewrites it to `/resume`. The `ResumeView`
+   screen calls `JourneyClient.resume(uri)` and then shows whatever node comes back.
+
+If the OS killed the app while the user was reading their email, the link cold-starts it with no
+configured client; `JourneyRepository.resume` configures a fresh one first, since the suspended
+state lives on the server, keyed by `suspendedId`.
+
+A stale, already-used or malformed link doesn't crash the app: the resume screen shows the typed
+`PingException` (`type: exchange` for a link the server rejected, `type: argument` for a malformed
+one) with a "Start Over" button.
+
+To try the link without an email, with the app running on an Android emulator or an iOS simulator:
+
+```
+# Android
+adb shell am start -a android.intent.action.VIEW \
+  -d "com.pingidentity.flutter.journey://resume?suspendedId=<id>"
+# iOS
+xcrun simctl openurl booted "com.pingidentity.flutter.journey://resume?suspendedId=<id>"
+```
 
 ## Testing
 

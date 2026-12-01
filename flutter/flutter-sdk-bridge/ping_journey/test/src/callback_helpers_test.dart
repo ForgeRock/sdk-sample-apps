@@ -17,6 +17,8 @@ void main() {
       CallbackType.validatedPasswordCallback: FieldKind.password,
       CallbackType.choiceCallback: FieldKind.choice,
       CallbackType.kbaCreateCallback: FieldKind.kba,
+      CallbackType.confirmationCallback: FieldKind.confirmation,
+      CallbackType.pollingWaitCallback: FieldKind.polling,
       CallbackType.termsAndConditionsCallback: FieldKind.boolean,
       CallbackType.textInputCallback: FieldKind.text,
       CallbackType.textOutputCallback: FieldKind.output,
@@ -52,6 +54,7 @@ void main() {
       CallbackType.termsAndConditionsCallback,
       CallbackType.validatedUsernameCallback,
       CallbackType.validatedPasswordCallback,
+      CallbackType.confirmationCallback,
     ];
 
     for (final type in manualTypes) {
@@ -62,6 +65,13 @@ void main() {
         );
       });
     }
+
+    test('PollingWaitCallback -> autoCapable', () {
+      expect(
+        CallbackHelpers.resolveExecutionMode(CallbackType.pollingWaitCallback),
+        ExecutionMode.autoCapable,
+      );
+    });
 
     test('TextOutputCallback -> outputOnly', () {
       expect(

@@ -124,7 +124,11 @@ class CallbackMessage {
   bool? echoOn;
 
   /// TextOutputCallback message classification: INFORMATION/WARNING/ERROR/SCRIPT/UNKNOWN.
+  /// Also carries ConfirmationCallback's message type (INFORMATION/WARNING/ERROR).
   String? messageType;
+
+  /// Server-specified wait before replying, in milliseconds (PollingWaitCallback).
+  int? waitTimeMillis;
   Map<String?, Object?>? raw;
 }
 
@@ -190,6 +194,13 @@ abstract class PingJourneyHostApi {
 
   @async
   NodeMessage next(String journeyId, List<CallbackValueMessage?> values);
+
+  /// Resumes a suspended Journey (e.g. from an emailed magic link) from [uri], which must carry
+  /// the `suspendedId` query parameter, and returns the next node. Throws a typed error when
+  /// [uri] is malformed or lacks `suspendedId`, or when the server rejects the resume (e.g. a
+  /// stale or already-used link).
+  @async
+  NodeMessage resume(String journeyId, String uri);
 
   @async
   SessionMessage? getSession(String journeyId);

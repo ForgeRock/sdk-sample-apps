@@ -11,7 +11,8 @@ import PingJourneyPlugin
 import PingOrchestrate
 
 /// Maps a native `Node` to the wire-serializable `NodeMessage`, including full per-callback field
-/// mapping for the v1 callback set. Exposes `pageHeader`/`pageDescription`/`stage` as real fields
+/// mapping for the v1 callback set plus the flow-control callbacks (Confirmation, PollingWait,
+/// SuspendedTextOutput). Exposes `pageHeader`/`pageDescription`/`stage` as real fields
 /// (this SDK's `JourneyPlugin` `ContinueNode` extension properties) rather than as an opaque
 /// passthrough blob.
 enum JourneyNodeMapper {
@@ -99,9 +100,19 @@ enum JourneyNodeMapper {
             message.prompt = textInput.prompt
             message.defaultText = textInput.defaultText
             message.value = textInput.text
+        // Also covers SuspendedTextOutputCallback (a TextOutputCallback subclass); Dart tells the
+        // two apart by the wire `type`.
         case let textOutput as TextOutputCallback:
             message.message = textOutput.message
             message.messageType = String(describing: textOutput.messageType)
+        // `selectedIndex` is left unmapped: it is the user's pending choice, not server state.
+        case let confirmation as ConfirmationCallback:
+            message.prompt = confirmation.prompt
+            message.choices = confirmation.options
+            message.messageType = String(describing: confirmation.messageType)
+        case let polling as PollingWaitCallback:
+            message.message = polling.message
+            message.waitTimeMillis = Int64(polling.waitTime)
         case let choice as ChoiceCallback:
             message.prompt = choice.prompt
             message.choices = choice.choices

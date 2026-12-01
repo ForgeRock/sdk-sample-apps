@@ -16,6 +16,9 @@ part 'kba_create_callback.dart';
 part 'terms_and_conditions_callback.dart';
 part 'text_input_callback.dart';
 part 'text_output_callback.dart';
+part 'confirmation_callback.dart';
+part 'polling_wait_callback.dart';
+part 'suspended_text_output_callback.dart';
 part 'string_attribute_input_callback.dart';
 part 'number_attribute_input_callback.dart';
 part 'boolean_attribute_input_callback.dart';
@@ -38,6 +41,7 @@ sealed class Callback {
   final String? prompt;
 
   /// The value to submit via `JourneyClient.next()`, or `null` if this callback contributes no
-  /// value (output-only, e.g. [TextOutputCallback]).
+  /// value (output-only, e.g. [TextOutputCallback], or not yet answered, e.g. a
+  /// [ConfirmationCallback] with no option chosen).
   CallbackValueMessage? toValue();
 }

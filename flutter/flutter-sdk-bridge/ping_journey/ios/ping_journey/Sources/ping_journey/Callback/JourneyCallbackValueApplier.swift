@@ -11,9 +11,9 @@ import PingJourneyPlugin
 import PingOrchestrate
 
 /// Applies Dart-submitted `CallbackValueMessage`s back onto a cached native `ContinueNode`'s live
-/// callbacks, addressed by `{type, index}`. Trimmed to the v1 callback set (no
-/// integration-gated/output-only mutation attempts to reject — the Dart side never submits a
-/// value for `TextOutputCallback`, and no v1 type requires additional native integration).
+/// callbacks, addressed by `{type, index}`. Covers the v1 callback set plus `ConfirmationCallback`.
+/// Output-only and auto-advancing callbacks (text output, suspended text output, polling wait) take
+/// no value — the Dart side never submits one for them.
 enum JourneyCallbackValueApplier {
     static func apply(_ node: ContinueNode, values: [CallbackValueMessage]) throws {
         var callbacksByType: [String: [any Callback]] = [:]
@@ -63,6 +63,8 @@ enum JourneyCallbackValueApplier {
             boolAttribute.value = try asBool(value)
         case let choice as ChoiceCallback:
             choice.selectedIndex = try asInt(value)
+        case let confirmation as ConfirmationCallback:
+            confirmation.selectedIndex = try asInt(value)
         case let terms as TermsAndConditionsCallback:
             terms.accepted = try asBool(value)
         case let kba as KbaCreateCallback:
