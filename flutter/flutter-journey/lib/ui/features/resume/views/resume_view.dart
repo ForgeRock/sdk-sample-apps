@@ -45,8 +45,8 @@ class _ResumeViewState extends State<ResumeView> {
 
   Future<void> _resume() async {
     final viewModel = context.read<JourneyViewModel>();
-    await viewModel.resume(widget.uri);
-    if (mounted && viewModel.error == null) widget.onResumed();
+    final ran = await viewModel.resume(widget.uri);
+    if (mounted && ran && viewModel.error == null) widget.onResumed();
   }
 
   @override

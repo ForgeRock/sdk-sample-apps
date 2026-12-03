@@ -109,6 +109,20 @@ continues the journey it started.
      </array>
      ```
 
+   > **Production:** a custom URL scheme is used here only to keep the sample self-contained.
+   > Any other app can register the same scheme and intercept the link, which carries the
+   > `suspendedId`. In a real app use verified links instead:
+   >
+   > - **Android** — [App Links](https://developer.android.com/training/app-links): an `https`
+   >   `<data>` scheme and host in the intent filter with `android:autoVerify="true"`, and a
+   >   `/.well-known/assetlinks.json` file on that domain.
+   > - **iOS** — [Universal Links](https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app):
+   >   an Associated Domains entitlement (`applinks:<your-domain>`) and an
+   >   `apple-app-site-association` file on that domain.
+   >
+   > Then set the Email Suspend node's return URL to that `https` URL and update `ResumeLink`
+   > to match it.
+
 3. Flutter hands the inbound link to `go_router`, whose redirect in
    [`lib/routing/router.dart`](lib/routing/router.dart) rewrites it to `/resume`. The `ResumeView`
    screen calls `JourneyClient.resume(uri)` and then shows whatever node comes back.

@@ -5,6 +5,8 @@
  * of the MIT license. See the LICENSE file for details.
  */
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:ping_journey/ping_journey.dart';
 
@@ -22,22 +24,36 @@ class JourneyViewModel extends ChangeNotifier {
   bool _loading = false;
   String? _error;
 
+  /// Completes when the request currently in flight finishes; null when idle.
+  Completer<void>? _inFlight;
+
   JourneyNode? get node => _node;
   bool get loading => _loading;
   String? get error => _error;
 
-  Future<void> startJourney(String name) =>
+  /// Every request method below returns `true` if the request ran (check [error] for whether it
+  /// succeeded) and `false` if it was ignored — because another request was already in flight, or
+  /// there was no node to continue. Callers must not navigate on `false`.
+  Future<bool> startJourney(String name) =>
       _run(() => _repository.startJourney(name));
 
-  Future<void> next() {
+  Future<bool> next() {
     final current = _node;
-    if (current is! ContinueNode) return Future.value();
+    if (current is! ContinueNode) return Future.value(false);
     return _run(() => _repository.next(current));
   }
 
   /// Continues a suspended journey from [uri] — the link emailed by an Email Suspend node. On a
   /// stale or malformed link [error] is set and [node] is left as it was.
-  Future<void> resume(String uri) => _run(() => _repository.resume(uri));
+  ///
+  /// A resume replaces whatever node is current, so rather than being ignored while another
+  /// request is in flight (a polling submit, say) it waits for that request to finish first.
+  Future<bool> resume(String uri) async {
+    while (_inFlight != null) {
+      await _inFlight!.future;
+    }
+    return _run(() => _repository.resume(uri));
+  }
 
   Future<bool> signOff() async {
     try {
@@ -60,13 +76,14 @@ class JourneyViewModel extends ChangeNotifier {
   /// `onNodeUpdated()`/`refresh()` convention.
   void refresh() => notifyListeners();
 
-  Future<void> _run(Future<JourneyNode> Function() action) async {
+  Future<bool> _run(Future<JourneyNode> Function() action) async {
     // Ignore a second request while one is in flight (a double tap on a confirmation button, a
     // polling timer firing mid-submit): the native bridge applies values to whatever node is
     // current, so a duplicate would be answered against the wrong node.
-    if (_loading) return;
+    if (_loading) return false;
     _loading = true;
     _error = null;
+    final inFlight = _inFlight = Completer<void>();
     notifyListeners();
     try {
       _node = await action();
@@ -75,7 +92,10 @@ class JourneyViewModel extends ChangeNotifier {
       _error = error.toString();
     } finally {
       _loading = false;
+      _inFlight = null;
+      inFlight.complete();
       notifyListeners();
     }
+    return true;
   }
 }

@@ -144,4 +144,30 @@ void main() {
       expect(find.textContaining('type: argument'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'a second link arriving while the resume screen is up resumes again',
+    (tester) async {
+      final repository = await _pumpApp(
+        tester,
+        resumeError: const PingException(
+          'JOURNEY_RESUME_ERROR',
+          'exchange',
+          'Suspended authentication ID is invalid',
+        ),
+      );
+
+      await _deliverLink(
+        tester,
+        'com.pingidentity.flutter.journey://resume?suspendedId=first',
+      );
+      await _deliverLink(
+        tester,
+        'com.pingidentity.flutter.journey://resume?suspendedId=second',
+      );
+
+      expect(repository.resumedUris, hasLength(2));
+      expect(repository.resumedUris.last, contains('suspendedId=second'));
+    },
+  );
 }

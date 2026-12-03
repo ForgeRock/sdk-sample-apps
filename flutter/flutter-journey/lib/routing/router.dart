@@ -5,6 +5,7 @@
  * of the MIT license. See the LICENSE file for details.
  */
 
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -46,8 +47,10 @@ GoRouter buildRouter({String initialLocation = '/config'}) => GoRouter(
       path: '/journey-name',
       builder: (context, state) => JourneyNameView(
         onSubmit: (name) async {
-          await context.read<JourneyViewModel>().startJourney(name);
-          if (context.mounted) context.go('/journey');
+          final started = await context.read<JourneyViewModel>().startJourney(
+            name,
+          );
+          if (started && context.mounted) context.go('/journey');
         },
       ),
     ),
@@ -61,6 +64,9 @@ GoRouter buildRouter({String initialLocation = '/config'}) => GoRouter(
     GoRoute(
       path: ResumeLink.path,
       builder: (context, state) => ResumeView(
+        // Keyed on the link so a second link arriving while this screen is up rebuilds it and
+        // runs `initState` -> `resume()` again; otherwise go_router just updates the widget.
+        key: ValueKey(state.uri.toString()),
         uri: state.uri.toString(),
         onResumed: () => context.go('/journey'),
         onRestart: () => context.go('/journey-name'),

@@ -29,7 +29,10 @@ void main() {
   ) async {
     await _pump(
       tester,
-      PollingWaitCallbackView(callback: _callback(), onTimeout: () {}),
+      PollingWaitCallbackView(
+        callback: _callback(),
+        onTimeout: () async => true,
+      ),
     );
 
     expect(find.text('Please wait'), findsOneWidget);
@@ -46,7 +49,7 @@ void main() {
       tester,
       PollingWaitCallbackView(
         callback: _callback(message: ''),
-        onTimeout: () {},
+        onTimeout: () async => true,
       ),
     );
 
@@ -63,7 +66,10 @@ void main() {
       tester,
       PollingWaitCallbackView(
         callback: _callback(),
-        onTimeout: () => timeouts++,
+        onTimeout: () async {
+          timeouts++;
+          return true;
+        },
       ),
     );
 
@@ -85,7 +91,10 @@ void main() {
       tester,
       PollingWaitCallbackView(
         callback: _callback(),
-        onTimeout: () => timeouts++,
+        onTimeout: () async {
+          timeouts++;
+          return true;
+        },
       ),
     );
 
@@ -93,5 +102,29 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
 
     expect(timeouts, 0);
+  });
+
+  testWidgets('re-arms the timer when the submit did not advance the node', (
+    tester,
+  ) async {
+    var timeouts = 0;
+    await _pump(
+      tester,
+      PollingWaitCallbackView(
+        callback: _callback(),
+        onTimeout: () async {
+          timeouts++;
+          return false;
+        },
+      ),
+    );
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(timeouts, 1);
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(timeouts, 2);
+
+    await tester.pumpWidget(const SizedBox());
   });
 }

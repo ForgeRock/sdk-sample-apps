@@ -184,7 +184,10 @@ class _ContinueNodeView extends StatelessWidget {
                 ),
                 PollingWaitCallback() => PollingWaitCallbackView(
                   callback: callback,
-                  onTimeout: viewModel.next,
+                  onTimeout: () async {
+                    final ran = await viewModel.next();
+                    return ran && viewModel.error == null;
+                  },
                 ),
                 StringAttributeInputCallback() =>
                   StringAttributeInputCallbackView(

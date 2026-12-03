@@ -26,6 +26,9 @@ class _RecordingRepository extends JourneyRepository {
   final submitted = <ContinueNode>[];
   Completer<void>? gate;
 
+  /// How many upcoming [next] calls throw instead of answering.
+  int failNext = 0;
+
   @override
   Future<JourneyNode> startJourney(String journeyName) async => firstNode;
 
@@ -33,6 +36,10 @@ class _RecordingRepository extends JourneyRepository {
   Future<JourneyNode> next(ContinueNode node) async {
     submitted.add(node);
     await gate?.future;
+    if (failNext > 0) {
+      failNext--;
+      throw const PingException('NETWORK', 'network', 'offline');
+    }
     return nextNode;
   }
 }
@@ -203,6 +210,27 @@ void main() {
       expect(viewModel.node, isA<ContinueNode>());
 
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('keeps polling after a failed request', (tester) async {
+      final (viewModel, repository) = await _pump(
+        tester,
+        _node([_polling(waitTime: const Duration(seconds: 1))]),
+      );
+      repository.failNext = 1;
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      expect(repository.submitted, hasLength(1));
+      expect(viewModel.error, contains('offline'));
+      expect(viewModel.node, isA<ContinueNode>());
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(repository.submitted, hasLength(2));
+      expect(viewModel.node, isA<SuccessNode>());
     });
   });
 }
