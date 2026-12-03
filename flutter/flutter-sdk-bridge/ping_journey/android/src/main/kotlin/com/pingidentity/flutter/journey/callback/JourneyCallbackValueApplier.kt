@@ -10,6 +10,7 @@ package com.pingidentity.flutter.journey.callback
 import com.pingidentity.flutter.journey.CallbackValueMessage
 import com.pingidentity.journey.callback.BooleanAttributeInputCallback
 import com.pingidentity.journey.callback.ChoiceCallback
+import com.pingidentity.journey.callback.ConfirmationCallback
 import com.pingidentity.journey.callback.KbaCreateCallback
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.NumberAttributeInputCallback
@@ -27,10 +28,9 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Applies Dart-submitted [CallbackValueMessage]s back onto a cached native [ContinueNode]'s live
- * callbacks, addressed by `{type, index}`. Trimmed to the v1 callback set (no
- * integration-gated/output-only mutation attempts to reject — the Dart side never submits a
- * value for [com.pingidentity.journey.callback.TextOutputCallback], and no v1 type requires
- * additional native integration).
+ * callbacks, addressed by `{type, index}`. Covers the v1 callback set plus
+ * [ConfirmationCallback]. Output-only and auto-advancing callbacks (text output, suspended text
+ * output, polling wait) take no value — the Dart side never submits one for them.
  */
 internal object JourneyCallbackValueApplier {
     fun apply(node: ContinueNode, values: List<CallbackValueMessage>) {
@@ -64,6 +64,7 @@ internal object JourneyCallbackValueApplier {
             is NumberAttributeInputCallback -> callback.value = asDouble(value)
             is BooleanAttributeInputCallback -> callback.value = asBoolean(value)
             is ChoiceCallback -> callback.selectedIndex = asInt(value)
+            is ConfirmationCallback -> callback.selectedIndex = asInt(value)
             is TermsAndConditionsCallback -> callback.accepted = asBoolean(value)
             is KbaCreateCallback -> applyKba(callback, value)
             else ->

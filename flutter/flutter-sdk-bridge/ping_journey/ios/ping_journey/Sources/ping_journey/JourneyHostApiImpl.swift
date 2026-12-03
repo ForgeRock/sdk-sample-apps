@@ -81,6 +81,42 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
         }
     }
 
+    func resume(
+        journeyId: String,
+        uri: String,
+        completion: @escaping (Result<NodeMessage, Error>) -> Void
+    ) {
+        Task {
+            do {
+                let message = try await nextSerializer.run(key: journeyId) { [self] in
+                    let url = try JourneyResumeUri.validated(uri)
+                    guard let journey = await self.resolveJourney(journeyId) else {
+                        throw JourneyHostApiError.journeyNotFound(journeyId)
+                    }
+                    let node = await journey.resume(url)
+                    switch node {
+                    // A rejected resume (stale/used link) is a failed operation, not a node to
+                    // render — surfaced as a typed error. The previously cached node, if any, is
+                    // left untouched.
+                    case let errorNode as ErrorNode:
+                        let reason = errorNode.message.isEmpty
+                            ? "The resume link was rejected by the server"
+                            : errorNode.message
+                        throw PigeonError(code: JourneyErrorCodes.resume, message: reason, details: "exchange")
+                    case let failureNode as FailureNode:
+                        throw failureNode.cause
+                    default:
+                        self.setNode(journeyId: journeyId, node: node)
+                        return JourneyNodeMapper.map(node)
+                    }
+                }
+                completion(.success(message))
+            } catch {
+                completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.resume, error)))
+            }
+        }
+    }
+
     func getSession(journeyId: String, completion: @escaping (Result<SessionMessage?, Error>) -> Void) {
         Task {
             guard let handle = await resolveHandle(journeyId) else {

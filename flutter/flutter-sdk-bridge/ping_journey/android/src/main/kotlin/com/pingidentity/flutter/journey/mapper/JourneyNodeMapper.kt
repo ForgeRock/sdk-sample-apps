@@ -16,10 +16,12 @@ import com.pingidentity.journey.callback.AttributeInputCallback
 import com.pingidentity.journey.plugin.AbstractCallback
 import com.pingidentity.journey.callback.BooleanAttributeInputCallback
 import com.pingidentity.journey.callback.ChoiceCallback
+import com.pingidentity.journey.callback.ConfirmationCallback
 import com.pingidentity.journey.callback.KbaCreateCallback
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.NumberAttributeInputCallback
 import com.pingidentity.journey.callback.PasswordCallback
+import com.pingidentity.journey.callback.PollingWaitCallback
 import com.pingidentity.journey.callback.StringAttributeInputCallback
 import com.pingidentity.journey.callback.TermsAndConditionsCallback
 import com.pingidentity.journey.callback.TextInputCallback
@@ -41,7 +43,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Maps a native [Node] to the wire-serializable [NodeMessage], including full per-callback field
- * mapping for the v1 callback set. Exposes `header`/`description`/`stage` as real fields (this
+ * mapping for the v1 callback set plus the flow-control callbacks (Confirmation, PollingWait,
+ * SuspendedTextOutput). Exposes `header`/`description`/`stage` as real fields (this
  * SDK's `journey-plugin` `ContinueNode` extension properties) rather than as an opaque
  * passthrough blob.
  */
@@ -127,10 +130,25 @@ internal object JourneyNodeMapper {
                     defaultText = callback.defaultText,
                     value = callback.text,
                 )
+            // Also covers SuspendedTextOutputCallback (a TextOutputCallback subclass); Dart tells
+            // the two apart by the wire `type`.
             is TextOutputCallback ->
                 message.copy(
                     message = callback.message,
                     messageType = callback.messageType.name,
+                )
+            // `selectedIndex` is deliberately not read: it is a `lateinit` that throws until the
+            // user has chosen an option.
+            is ConfirmationCallback ->
+                message.copy(
+                    prompt = callback.prompt,
+                    choices = callback.options,
+                    messageType = callback.messageType.name,
+                )
+            is PollingWaitCallback ->
+                message.copy(
+                    message = callback.message,
+                    waitTimeMillis = callback.waitTime.toLong(),
                 )
             is ChoiceCallback ->
                 message.copy(

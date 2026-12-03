@@ -1,5 +1,11 @@
 ## Unreleased
 
+#### Added
+- `ConfirmationCallback`, `PollingWaitCallback` and `SuspendedTextOutputCallback` are now mapped on both platforms as their own sealed Dart types. `ConfirmationCallback` submits the selected option index; the other two contribute no value. `SuspendedTextOutputCallback` was previously folded into `TextOutputCallback` [SDKS-5262]
+- `CallbackMessage.waitTimeMillis`, carrying `PollingWaitCallback`'s wait time [SDKS-5262]
+- `JourneyClient.resume(uri)` / Pigeon `resume(journeyId, uri)`, implemented on Android and iOS against the native `Journey.resume`. A malformed URI or one without `suspendedId` throws a `PingException` of type `argument`; a link the server rejects throws one of type `exchange`, both with code `JOURNEY_RESUME_ERROR` [SDKS-5262]
+- `CallbackHelpers`: `FieldKind.confirmation` and `FieldKind.polling`; `PollingWaitCallback` resolves to `ExecutionMode.autoCapable` [SDKS-5262]
+
 #### Updated
 - Bumped to native Ping SDK `2.2.0` (Android Maven, iOS SPM)
 
