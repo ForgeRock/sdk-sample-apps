@@ -50,6 +50,12 @@ abstract final class CallbackType {
   /// Wire type for `SuspendedTextOutputCallback`.
   static const suspendedTextOutputCallback = 'SuspendedTextOutputCallback';
 
+  /// Wire type for `ConfirmationCallback`.
+  static const confirmationCallback = 'ConfirmationCallback';
+
+  /// Wire type for `PollingWaitCallback`.
+  static const pollingWaitCallback = 'PollingWaitCallback';
+
   /// Wire type for `StringAttributeInputCallback`.
   static const stringAttributeInputCallback = 'StringAttributeInputCallback';
 

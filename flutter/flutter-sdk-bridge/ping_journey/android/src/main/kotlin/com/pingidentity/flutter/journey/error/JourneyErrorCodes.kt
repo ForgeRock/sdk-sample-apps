@@ -12,6 +12,7 @@ internal object JourneyErrorCodes {
     const val CONFIGURE = "JOURNEY_CONFIGURE_ERROR"
     const val START = "JOURNEY_START_ERROR"
     const val NEXT = "JOURNEY_NEXT_ERROR"
+    const val RESUME = "JOURNEY_RESUME_ERROR"
     const val GET_SESSION = "JOURNEY_GET_SESSION_ERROR"
     const val REFRESH = "JOURNEY_REFRESH_ERROR"
     const val REVOKE = "JOURNEY_REVOKE_ERROR"

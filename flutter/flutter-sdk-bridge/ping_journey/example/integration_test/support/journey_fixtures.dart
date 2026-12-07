@@ -204,6 +204,57 @@ abstract final class JourneyFixtures {
     ],
   );
 
+  /// A `ConfirmationCallback` page: Yes / No / Cancel buttons that submit as soon as one is picked.
+  static Map<String, Object?> confirmationNode() => continueNode(
+    header: 'Confirm',
+    callbacks: <Map<String, Object?>>[
+      callback(
+        'ConfirmationCallback',
+        id: 0,
+        output: <String, Object?>{
+          'prompt': 'Proceed?',
+          'messageType': 1,
+          'optionType': 1,
+          'defaultOption': 0,
+          'options': <Object?>['Yes', 'No', 'Cancel'],
+        },
+        input: <String, Object?>{'IDToken1': 0},
+      ),
+    ],
+  );
+
+  /// A `PollingWaitCallback` page. AM sends `waitTime` as a string of milliseconds, and the
+  /// callback has no `input` entry — the client just resubmits the node after waiting.
+  static Map<String, Object?> pollingWaitNode({String waitTime = '2000'}) =>
+      continueNode(
+        callbacks: <Map<String, Object?>>[
+          callback(
+            'PollingWaitCallback',
+            id: 0,
+            output: <String, Object?>{
+              'waitTime': waitTime,
+              'message': 'Waiting for approval',
+            },
+          ),
+        ],
+      );
+
+  /// The page an Email Suspend node returns: a `SuspendedTextOutputCallback` telling the user to
+  /// check their email. Like `TextOutputCallback` it has no `input` entry; the journey continues
+  /// only when the emailed link is opened and handed to `JourneyClient.resume`.
+  static Map<String, Object?> suspendedNode() => continueNode(
+    callbacks: <Map<String, Object?>>[
+      callback(
+        'SuspendedTextOutputCallback',
+        id: 0,
+        output: <String, Object?>{
+          'message': 'An email has been sent to your address.',
+          'messageType': '0',
+        },
+      ),
+    ],
+  );
+
   /// A terminal success response. `tokenId` is the SSO session token the native SDK persists and
   /// replays as the `iPlanetDirectoryPro` header on subsequent requests.
   static Map<String, Object?> success({

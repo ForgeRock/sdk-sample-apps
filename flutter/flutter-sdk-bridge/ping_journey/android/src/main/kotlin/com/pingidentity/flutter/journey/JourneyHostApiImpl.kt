@@ -14,11 +14,15 @@ import com.pingidentity.flutter.journey.error.JourneyErrorCodes
 import com.pingidentity.flutter.journey.error.JourneyErrorMapper
 import com.pingidentity.flutter.journey.error.classifyError
 import com.pingidentity.flutter.journey.mapper.JourneyNodeMapper
+import com.pingidentity.journey.resume
 import com.pingidentity.journey.start
 import com.pingidentity.journey.user
 import com.pingidentity.oidc.Token
+import android.net.Uri
 import android.util.Log
 import com.pingidentity.orchestrate.ContinueNode
+import com.pingidentity.orchestrate.ErrorNode
+import com.pingidentity.orchestrate.FailureNode
 import com.pingidentity.orchestrate.Node
 import com.pingidentity.utils.Result as PingResult
 import java.util.concurrent.ConcurrentHashMap
@@ -95,6 +99,39 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                 }
             }
             callback(result.classifyError(JourneyErrorCodes.NEXT))
+        }
+    }
+
+    override fun resume(
+        journeyId: String,
+        uri: String,
+        callback: (Result<NodeMessage>) -> Unit
+    ) {
+        scope.launch {
+            val mutex = nextMutexes.getOrPut(journeyId) { Mutex() }
+            val result = mutex.withLock {
+                runCatching {
+                    JourneyResumeUri.requireSuspendedId(uri)
+                    val journey = resolveJourney(journeyId)
+                    when (val node = journey.resume(Uri.parse(uri.trim()))) {
+                        // A rejected resume (stale/used link) is a failed operation, not a node to
+                        // render — surfaced as a typed error. The previously cached node, if any,
+                        // is left untouched.
+                        is ErrorNode ->
+                            throw FlutterError(
+                                JourneyErrorCodes.RESUME,
+                                node.message.ifBlank { "The resume link was rejected by the server" },
+                                "exchange",
+                            )
+                        is FailureNode -> throw node.cause
+                        else -> {
+                            setNode(journeyId, node)
+                            JourneyNodeMapper.map(node)
+                        }
+                    }
+                }
+            }
+            callback(result.classifyError(JourneyErrorCodes.RESUME))
         }
     }
 

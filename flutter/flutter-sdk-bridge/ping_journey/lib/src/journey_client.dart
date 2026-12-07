@@ -90,6 +90,18 @@ class JourneyClient {
     return NodeMapper.map(message, _journeyId);
   }
 
+  /// Resumes a suspended Journey from [uri] — the link a user opened from an email sent by an
+  /// Email Suspend node — and returns the next node, exactly as [next] would have.
+  ///
+  /// [uri] must carry the `suspendedId` query parameter; its scheme and host are not inspected.
+  /// Throws a typed [PingException] when [uri] is malformed or lacks `suspendedId` (type
+  /// `argument`), or when the server rejects the resume, e.g. a stale or already-used link (type
+  /// `exchange`). On failure the previously active node, if any, is left unchanged.
+  Future<JourneyNode> resume(String uri) async {
+    final message = await _guard(() => _hostApi.resume(_journeyId, uri));
+    return NodeMapper.map(message, _journeyId);
+  }
+
   /// Fetches the access/refresh token + userinfo for a completed Journey.
   ///
   /// Returns `null` when the Journey has no OIDC configuration or no session —

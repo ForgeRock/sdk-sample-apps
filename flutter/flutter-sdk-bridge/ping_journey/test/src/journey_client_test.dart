@@ -24,6 +24,10 @@ class _FakeHostApi extends PingJourneyHostApi {
   List<CallbackValueMessage?>? lastNextValues;
   NodeMessage? nextResult;
 
+  String? lastResumeJourneyId;
+  String? lastResumeUri;
+  NodeMessage? resumeResult;
+
   String? lastGetSessionJourneyId;
   SessionMessage? getSessionResult;
 
@@ -72,6 +76,14 @@ class _FakeHostApi extends PingJourneyHostApi {
     lastNextJourneyId = journeyId;
     lastNextValues = values;
     return nextResult ?? NodeMessage(type: NodeType.successNode);
+  }
+
+  @override
+  Future<NodeMessage> resume(String journeyId, String uri) async {
+    if (errorToThrow != null) throw errorToThrow!;
+    lastResumeJourneyId = journeyId;
+    lastResumeUri = uri;
+    return resumeResult ?? NodeMessage(type: NodeType.successNode);
   }
 
   @override
@@ -283,6 +295,111 @@ void main() {
       await client.next(node);
 
       expect(hostApi.lastNextValues, isEmpty);
+    });
+  });
+
+  group('JourneyClient.next with flow-control callbacks', () {
+    test(
+      'submits the selected ConfirmationCallback option as its value',
+      () async {
+        final client = await configureClient();
+        final callback = ConfirmationCallback(
+          type: 'ConfirmationCallback',
+          index: 0,
+          options: const ['Yes', 'No'],
+        )..selectedIndex = 1;
+        final node = ContinueNode(
+          journeyId: 'journey-1',
+          callbacks: [callback],
+        );
+
+        await client.next(node);
+
+        final value = hostApi.lastNextValues!.single!;
+        expect(value.type, 'ConfirmationCallback');
+        expect(value.index, 0);
+        expect(value.value, 1);
+      },
+    );
+
+    test('submits nothing for PollingWait and SuspendedTextOutput', () async {
+      final client = await configureClient();
+      final node = ContinueNode(
+        journeyId: 'journey-1',
+        callbacks: const [
+          PollingWaitCallback(type: 'PollingWaitCallback', index: 0),
+        ],
+      );
+
+      await client.next(node);
+
+      expect(hostApi.lastNextValues, isEmpty);
+    });
+  });
+
+  group('JourneyClient.resume', () {
+    test('forwards the bound journeyId and uri, and maps the node', () async {
+      final client = await configureClient();
+      hostApi.resumeResult = NodeMessage(
+        type: NodeType.successNode,
+        sessionToken: 'tok',
+      );
+
+      final node = await client.resume('app://resume?suspendedId=abc');
+
+      expect(hostApi.lastResumeJourneyId, 'journey-1');
+      expect(hostApi.lastResumeUri, 'app://resume?suspendedId=abc');
+      expect(node, isA<SuccessNode>());
+      expect((node as SuccessNode).sessionToken, 'tok');
+    });
+
+    test('maps a ContinueNode result so the journey can go on', () async {
+      final client = await configureClient();
+      hostApi.resumeResult = NodeMessage(
+        type: NodeType.continueNode,
+        callbacks: [CallbackMessage(type: 'NameCallback', index: 0)],
+      );
+
+      final node = await client.resume('app://resume?suspendedId=abc');
+
+      expect(node, isA<ContinueNode>());
+      expect((node as ContinueNode).journeyId, 'journey-1');
+    });
+
+    test('surfaces a malformed URI as a typed PingException', () async {
+      final client = await configureClient();
+      hostApi.errorToThrow = PlatformException(
+        code: 'JOURNEY_RESUME_ERROR',
+        message: 'Resume URI is missing the suspendedId parameter',
+        details: 'argument',
+      );
+
+      await expectLater(
+        () => client.resume('app://resume'),
+        throwsA(
+          isA<PingException>()
+              .having((e) => e.code, 'code', 'JOURNEY_RESUME_ERROR')
+              .having((e) => e.type, 'type', 'argument'),
+        ),
+      );
+    });
+
+    test('surfaces a stale link as a typed PingException', () async {
+      final client = await configureClient();
+      hostApi.errorToThrow = PlatformException(
+        code: 'JOURNEY_RESUME_ERROR',
+        message: 'Suspended authentication ID is invalid',
+        details: 'exchange',
+      );
+
+      await expectLater(
+        () => client.resume('app://resume?suspendedId=old'),
+        throwsA(
+          isA<PingException>()
+              .having((e) => e.code, 'code', 'JOURNEY_RESUME_ERROR')
+              .having((e) => e.type, 'type', 'exchange'),
+        ),
+      );
     });
   });
 

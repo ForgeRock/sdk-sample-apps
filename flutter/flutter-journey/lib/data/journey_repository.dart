@@ -37,6 +37,23 @@ class JourneyRepository {
   /// it first, its native `Journey` + cached `ContinueNode` would leak in the core registry.
   Future<JourneyNode> startJourney(String journeyName) async {
     await dispose();
+    _client = await _configureClient();
+    return _captureNode(await _client!.start(journeyName));
+  }
+
+  /// Continues a suspended journey from [uri], the link emailed by an Email Suspend node.
+  ///
+  /// Reuses the live client when the app stayed alive while the user read their email. If the OS
+  /// killed the process meanwhile, the link cold-starts the app with no client, so a fresh one is
+  /// configured first: the server keeps the suspended state, keyed by the link's `suspendedId`.
+  Future<JourneyNode> resume(String uri) async {
+    final client = _client ?? (_client = await _configureClient());
+    return _captureNode(await client.resume(uri));
+  }
+
+  /// Builds the native `Journey` for [Env], wiring OIDC either through a shared `ping_oidc`
+  /// client or inline.
+  Future<JourneyClient> _configureClient() async {
     final oidcConfig = Env.oidcConfig;
 
     String? oidcClientId;
@@ -54,7 +71,7 @@ class JourneyRepository {
       oidcClientId = _sharedOidcClient!.handleId;
     }
 
-    _client = await JourneyClient.configure(
+    return JourneyClient.configure(
       JourneyConfigMessage(
         serverUrl: Env.serverUrl,
         realm: Env.realm,
@@ -68,7 +85,6 @@ class JourneyRepository {
         scopes: oidcClientId == null ? oidcConfig?.scopes : null,
       ),
     );
-    return _captureNode(await _client!.start(journeyName));
   }
 
   Future<JourneyNode> next(ContinueNode node) async {
