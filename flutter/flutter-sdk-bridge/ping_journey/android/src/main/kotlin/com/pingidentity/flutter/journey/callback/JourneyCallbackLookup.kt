@@ -25,10 +25,20 @@ internal object JourneyCallbackLookup {
      * minification — unlike [Any.javaClass]'s `simpleName`, which is obfuscated in a minified build.
      */
     fun callbackType(callback: Callback): String =
-        (callback as AbstractCallback).json["type"]?.jsonPrimitive?.content
+        callbackTypeOrNull(callback)
             ?: throw IllegalStateException("Callback is missing a \"type\" field: $callback")
 
-    /** The [index]th callback of [type] in [node], or `null` if there is none. */
+    /** Like [callbackType], but `null` instead of throwing when the callback has no `"type"`. */
+    private fun callbackTypeOrNull(callback: Callback): String? =
+        (callback as AbstractCallback).json["type"]?.jsonPrimitive?.content
+
+    /**
+     * The [index]th callback of [type] in [node], or `null` if there is none.
+     *
+     * A sibling callback with no `"type"` can't match any [type], so it is skipped rather than
+     * failing the lookup for unrelated callbacks. (The node mapper rejects such a node before Dart
+     * ever sees it, so this only matters if one is already cached.)
+     */
     fun find(node: ContinueNode, type: String, index: Int): Callback? =
-        node.callbacks.filter { callbackType(it) == type }.getOrNull(index)
+        node.callbacks.filter { callbackTypeOrNull(it) == type }.getOrNull(index)
 }

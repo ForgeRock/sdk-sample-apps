@@ -46,8 +46,11 @@ internal class ActiveNodeState {
     /**
      * Caches [next] if it is a [ContinueNode]; any other node type leaves nothing cached.
      *
-     * Does not take the lock and does not close the node it replaces (the native `next()` already
-     * does). Call it only while holding the lock: inside [withLock], or through [startWith].
+     * Does not take the lock and does not close the node it replaces. After `next()` that is
+     * already done (the native `Workflow.next` closes the node it advances from); a restart is
+     * different, because the native `start()` doesn't know about the previous node, so
+     * [startWith] closes it itself. Call this only while holding the lock: inside [withLock], or
+     * through [startWith].
      */
     fun set(next: Node) {
         node = next as? ContinueNode
@@ -63,10 +66,7 @@ internal class ActiveNodeState {
         locked {
             val old = node
             node = null
-            if (old != null) {
-                runCatching { old.close() }
-                    .onFailure { Log.w(TAG, "Failed to close ContinueNode", it) }
-            }
+            if (old != null) closeQuietly(old)
         }
     }
 
@@ -74,10 +74,26 @@ internal class ActiveNodeState {
      * Runs [start] holding the lock and caches the node it returns, so a Journey restart can't swap
      * the node while an add-on operation or `next()` is using the previous one.
      *
-     * If [start] throws, nothing is cached and the previous node is left in place.
+     * Once the new node is cached, the node it replaces is closed so its `Closeable` actions can
+     * release resources. The native `start()` doesn't do this (only `next()` closes the node it
+     * advances from), so without it a restart would leave the old node open.
+     *
+     * If [start] throws, nothing is cached or closed and the previous node is left in place.
      */
     suspend fun startWith(start: suspend () -> Node): Node =
-        locked { start().also { set(it) } }
+        locked {
+            val previous = node
+            val started = start()
+            set(started)
+            if (previous != null && previous !== started) closeQuietly(previous)
+            started
+        }
+
+    /** Closes [node], logging instead of throwing: a failed close must not fail the caller. */
+    private fun closeQuietly(node: ContinueNode) {
+        runCatching { node.close() }
+            .onFailure { Log.w(TAG, "Failed to close ContinueNode", it) }
+    }
 
     /**
      * Runs [block] holding the lock; `next()` runs inside this.

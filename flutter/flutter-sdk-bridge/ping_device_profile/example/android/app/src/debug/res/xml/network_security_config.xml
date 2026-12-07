@@ -5,7 +5,7 @@
   This software may be modified and distributed under the terms
   of the MIT license. See the LICENSE file for details.
 
-  Debug-only network policy for the ping_journey integration-test host.
+  Debug-only network policy for the ping_device_profile integration-test host.
 
   The hermetic integration-test mode starts an in-process HttpServer inside the test process and
   points the SDK at it over plain HTTP. Android blocks cleartext traffic by default (API 28+), so

@@ -72,6 +72,28 @@ final class ActiveNodeStateTests: XCTestCase {
         }
     }
 
+    func testWithItemSkipsASiblingCallbackThatHasNoTypeInsteadOfFailingTheLookup() async throws {
+        let name = await makeCallback(NameCallback(), type: "NameCallback")
+        // Never initialized, so its JSON has no "type" to address it by.
+        let untyped = PasswordCallback()
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [untyped, name]))
+
+        let found = try await state.withItem(type: "NameCallback", index: 0) { item in
+            (item as? NameCallback) === name
+        }
+        XCTAssertTrue(found)
+
+        // The typeless callback matches no type, so this is still a bad type/index pair.
+        do {
+            _ = try await state.withItem(type: "PasswordCallback", index: 0) { _ in 0 }
+            XCTFail("expected ActiveNodeError.itemNotFound")
+        } catch ActiveNodeError.itemNotFound {
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
     func testSetReplacesTheNodeSoLookupsSeeTheNewOne() async throws {
         let oldCallback = await makeCallback(NameCallback(), type: "NameCallback")
         let newCallback = await makeCallback(NameCallback(), type: "NameCallback")
@@ -152,6 +174,41 @@ final class ActiveNodeStateTests: XCTestCase {
 
         XCTAssertTrue((result as AnyObject) === started)
         XCTAssertTrue(state.current === started)
+    }
+
+    func testStartWithClosesTheNodeItReplacesAfterStartReturns() async throws {
+        let previousCloses = CloseRecorder()
+        let startedCloses = CloseRecorder()
+        let previous = makeContinueNode(actions: [previousCloses])
+        let started = makeContinueNode(actions: [startedCloses])
+        let state = ActiveNodeState()
+        state.set(previous)
+        let events = Recorder()
+
+        let result = try await state.startWith {
+            // Still in use while the native start() is running.
+            await events.add("closes-during-start=\(previousCloses.closeCount)")
+            return started
+        }
+
+        XCTAssertTrue((result as AnyObject) === started)
+        XCTAssertTrue(state.current === started)
+        let recorded = await events.events
+        XCTAssertEqual(recorded, ["closes-during-start=0"])
+        XCTAssertEqual(previousCloses.closeCount, 1)
+        XCTAssertEqual(startedCloses.closeCount, 0)
+    }
+
+    func testStartWithDoesNotCloseTheNodeWhenStartReturnsTheCachedOne() async throws {
+        let closes = CloseRecorder()
+        let node = makeContinueNode(actions: [closes])
+        let state = ActiveNodeState()
+        state.set(node)
+
+        _ = try await state.startWith { node }
+
+        XCTAssertEqual(closes.closeCount, 0)
+        XCTAssertTrue(state.current === node)
     }
 
     func testStartWithWaitsForAnInFlightWithItemBeforeReplacingTheNode() async throws {
@@ -335,6 +392,25 @@ final class ActiveNodeStateTests: XCTestCase {
     private func makeCallback<T: AbstractCallback>(_ callback: T, type: String) async -> T {
         _ = await callback.initialize(with: ["type": type])
         return callback
+    }
+}
+
+/// A `Closeable` action that counts how often it was closed, so a test can observe
+/// `ContinueNode.close()`, which closes every `Closeable` action of the node.
+private final class CloseRecorder: Action, Closeable, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var closeCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func close() {
+        lock.lock()
+        count += 1
+        lock.unlock()
     }
 }
 

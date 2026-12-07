@@ -38,10 +38,14 @@ If the type is somehow not registered, a Device Profile node falls back to the p
 |---|---|---|
 | `state` | Unknown journey id, or the journey has no active node (e.g. collecting after `next`) | both |
 | `argument` | The node no longer holds a `DeviceProfileCallback` at the requested index | both |
-| `permission` | A collection permission was denied (`SecurityException`) | Android only |
-| `unknown` | Any native collection failure, including denied location access | iOS (see below) |
+| `unknown` | Any native collection failure. On iOS this includes denied location access | both (see below) |
 
-The platform difference is native, not bridge-made: Android's SDK throws a typed `SecurityException` for denied permissions, while iOS's location errors (`LocationError.authorizationDenied` and friends) are `internal` to the native module and cannot be type-matched from here. The mapper's doc comment records this.
+**Denied location access behaves differently on each platform.** The difference is native, not bridge-made:
+
+- **Android**: a denial is **not an error**. When the location permission is missing, the native module shows its own prompt. If the user denies it (or the prompt times out), the collection succeeds and the profile is returned **without location**. `collect()` does not throw, so there is no error to wait for. Check whether the returned profile contains location if your app needs it.
+- **iOS**: a denial throws, and it surfaces as `unknown`. The native location errors (`LocationError.authorizationDenied` and friends) are `internal` to the native module and cannot be type-matched from here.
+
+Android has no `permission` error type: the native SDK catches every exception from the location step and returns no location instead. The Android mapper still classifies a `SecurityException` as `permission` as defensive hardening, but the native SDK does not raise one on this path.
 
 ## Native registration of the callback type
 
@@ -65,9 +69,15 @@ The integration tests run with `metadata: true, location: false` so no OS dialog
 
 The collected profile contains a device identifier and, when enabled, location. The bridge never logs it — and your app shouldn't either.
 
+### iOS privacy manifest
+
+This package's `PrivacyInfo.xcprivacy` declares **no collected data types** (`NSPrivacyCollectedDataTypes` is empty), and so does the native `PingDeviceProfile` manifest it wraps (checked at native SDK `2.2.0`, which bundles it). Xcode's aggregated privacy report therefore **won't list** the device identifier, device metadata or location this callback collects and sends to your Journey server.
+
+That declaration is your app's to make. Add the data types you actually collect to your app's own `PrivacyInfo.xcprivacy` — typically *Device ID*, and *Precise Location* if the server asks for location (the metadata collectors cover platform, hardware, network, Bluetooth, telephony and browser details; match what your Journey's `DeviceProfileCallback` is configured to collect) — and keep your App Store privacy answers in step with them.
+
 ## Tests
 
 - Dart unit tests: `flutter test` from this directory.
 - Integration tests (hermetic, on a device/emulator): `flutter test integration_test/ -d <device>` from `example/` — see [`example/README.md`](example/README.md).
 - Android JVM unit tests: `./gradlew testDebugUnitTest` from this package's `android/` directory.
-- iOS native tests: none (a package test target can't link `Flutter.framework`; see the bridge README's Testing section).
+- iOS native tests: none. A package test target can't link `Flutter.framework`, so any would live in `example/ios/RunnerTests` (currently an empty stub); see [`ping_davinci`'s Tests section](../ping_davinci/README.md#tests) for why and for the `xcodebuild` command.

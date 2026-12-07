@@ -119,13 +119,18 @@ void main() {
       expect(profile, {'identifier': 'device-1'});
     });
 
-    test('returns a nested profile unchanged', () async {
+    test('returns a nested profile as plain JSON-shaped maps and lists', () async {
+      // The platform channel decodes nested maps as `Map<Object?, Object?>`; Pigeon's generated
+      // `collect` only re-types the top-level map. Mirror that, so the test sees what an app does.
       final hostApi = _FakeHostApi()
         ..collectResult = <String?, Object?>{
           'identifier': 'device-1',
-          'metadata': <String?, Object?>{'model': 'Pixel 8'},
+          'metadata': <Object?, Object?>{
+            'model': 'Pixel 8',
+            'hardware': <Object?, Object?>{'cpu': 'arm64'},
+          },
           'sensors': <Object?>[
-            <String?, Object?>{'name': 'gps'},
+            <Object?, Object?>{'name': 'gps'},
           ],
         };
       final callback = _withHost(hostApi);
@@ -133,8 +138,12 @@ void main() {
       final profile = await callback.collect();
 
       expect(profile['identifier'], 'device-1');
-      expect((profile['metadata'] as Map)['model'], 'Pixel 8');
-      expect(((profile['sensors'] as List).first as Map)['name'], 'gps');
+      // Typed casts, not raw `Map`/`List`: a raw cast succeeds on any map and hides the problem.
+      final metadata = profile['metadata'] as Map<String, Object?>;
+      expect(metadata['model'], 'Pixel 8');
+      expect((metadata['hardware'] as Map<String, Object?>)['cpu'], 'arm64');
+      final sensors = profile['sensors'] as List<Object?>;
+      expect((sensors.first as Map<String, Object?>)['name'], 'gps');
     });
 
     test('a PlatformException becomes a typed PingException', () async {

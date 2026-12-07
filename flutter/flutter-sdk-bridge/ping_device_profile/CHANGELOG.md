@@ -5,4 +5,4 @@
 - The Dart `DeviceProfileCallback` exposes the server's display fields (`metadata`, `location`, `message`) and collects with no arguments; the native SDK stores the profile on the callback, and `JourneyClient.next` submits it [SDKS-5263]
 
 #### Known limitations
-- A denied collection permission surfaces as `PingException(type: 'permission')` on Android only. On iOS the native SDK's location error types are internal, so they classify as `unknown` [SDKS-5263]
+- Denied location access differs by platform. On Android the native SDK treats a denial as a successful collection with location omitted, so `collect()` does not throw. On iOS a denial throws, and because the native SDK's location error types are internal it classifies as `unknown` [SDKS-5263]

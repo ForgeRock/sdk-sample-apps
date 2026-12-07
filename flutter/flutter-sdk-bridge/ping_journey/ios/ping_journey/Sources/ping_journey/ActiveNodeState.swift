@@ -40,9 +40,11 @@ final class ActiveNodeState: @unchecked Sendable {
 
     /// Caches `next` if it is a `ContinueNode`; any other node type leaves nothing cached.
     ///
-    /// Does not run on the serializer and does not close the node it replaces (the native `next()`
-    /// already does). Call it only from work already running on the serializer: inside `withLock`,
-    /// or through `startWith`.
+    /// Does not run on the serializer and does not close the node it replaces. After `next()` that
+    /// is already done (the native `Workflow.next` closes the node it advances from); a restart is
+    /// different, because the native `start()` doesn't know about the previous node, so `startWith`
+    /// closes it itself. Call this only from work already running on the serializer: inside
+    /// `withLock`, or through `startWith`.
     func set(_ next: Node) {
         lock.lock()
         defer { lock.unlock() }
@@ -69,12 +71,20 @@ final class ActiveNodeState: @unchecked Sendable {
     /// Runs `start` on the serializer and caches the node it returns, so a Journey restart can't
     /// swap the node while an add-on operation or `next()` is using the previous one.
     ///
+    /// Once the new node is cached, the node it replaces is closed so its `Closeable` actions can
+    /// release resources. The native `start()` doesn't do this (only `next()` closes the node it
+    /// advances from), so without it a restart would leave the old node open.
+    ///
     /// - Throws: `ActiveNodeError.reentrantLock` if called from inside an operation already holding
     ///   this lock.
     func startWith(_ start: @escaping @Sendable () async -> Node) async throws -> Node {
         try await serialized { [self] in
+            let previous = current
             let started = await start()
             set(started)
+            if let previous, previous !== (started as? ContinueNode) {
+                previous.close()
+            }
             return started
         }
     }
@@ -100,7 +110,7 @@ final class ActiveNodeState: @unchecked Sendable {
     ) async throws -> T {
         try await serialized { [self] in
             guard let node = current else { throw ActiveNodeError.noActiveNode }
-            guard let callback = try JourneyCallbackLookup.find(in: node, type: type, index: index) else {
+            guard let callback = JourneyCallbackLookup.find(in: node, type: type, index: index) else {
                 throw ActiveNodeError.itemNotFound(type: type, index: index)
             }
             return try await body(callback)

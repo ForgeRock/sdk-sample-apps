@@ -6,6 +6,7 @@
  */
 
 import 'package:flutter/services.dart';
+import 'package:ping_core/ping_core.dart' show JsonCodec;
 import 'package:ping_journey/ping_journey.dart';
 
 import 'messages.g.dart';
@@ -61,13 +62,17 @@ final class DeviceProfileCallback extends AddOnCallback {
   /// app only has to submit the node with `JourneyClient.next`.
   ///
   /// Throws a [PingException] (type `state`) when the Journey has no active node, (type
-  /// `argument`) when the node no longer holds this callback, (type `permission`, Android only)
-  /// when a collection permission was denied, or (type `unknown`) for a native collection
-  /// failure — including denied location access on iOS, whose error type the native SDK keeps
-  /// internal.
+  /// `argument`) when the node no longer holds this callback, or (type `unknown`) for a native
+  /// collection failure — including denied location access on iOS, whose error type the native SDK
+  /// keeps internal.
+  ///
+  /// Denied location access on Android does **not** throw: the native SDK completes the
+  /// collection and returns the profile without location.
   Future<Map<String, Object?>> collect() async {
     final result = await _guard(() => _hostApi.collect(journeyId, index));
-    return result.cast<String, Object?>();
+    // Pigeon only re-types the top-level map; nested maps and lists arrive as
+    // `Map<Object?, Object?>`, so normalize them the same way `AddOnCallback.raw` does.
+    return JsonCodec.decodeObject(result);
   }
 }
 

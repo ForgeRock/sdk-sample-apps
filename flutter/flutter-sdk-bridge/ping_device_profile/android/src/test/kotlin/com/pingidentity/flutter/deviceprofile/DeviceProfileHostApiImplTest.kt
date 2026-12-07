@@ -170,8 +170,10 @@ class DeviceProfileHostApiImplTest {
             assertEquals("argument", (result.exceptionOrNull() as FlutterError).details)
         }
 
+    // Defensive coverage: the native 2.2.0 SDK never throws SecurityException for a denied location
+    // permission (it completes with location omitted), so this pins the mapper's mapping only.
     @Test
-    fun `collect surfaces a typed permission error when the collection is denied`() = runBlocking {
+    fun `collect maps a SecurityException from the native collector to a permission error`() = runBlocking {
         val callback = mock<DeviceProfileCallback>()
         wheneverBlocking { callback.collect(any()) }.thenReturn(kotlin.Result.failure(SecurityException("denied")))
         val journeyId = registerAccessReturning(callback)

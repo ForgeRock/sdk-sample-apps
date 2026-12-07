@@ -33,6 +33,8 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [JourneyNodeMapper]: one test per [Node] subtype, plus per-callback-type field
@@ -347,6 +349,22 @@ class JourneyNodeMapperTest {
         assertEquals(0L, callbacks[1]!!.index)
         assertEquals("NameCallback", callbacks[2]!!.type)
         assertEquals(1L, callbacks[2]!!.index)
+    }
+
+    @Test
+    fun `map ContinueNode with a callback missing its type falls back to FAILURE_NODE`() {
+        val name = NameCallback().withType("NameCallback")
+        // Initialized, but its JSON carries no "type" to address it by on the wire.
+        val untyped = PasswordCallback().apply {
+            (this as AbstractCallback).init(buildJsonObject { put("other", "value") })
+        }
+        val node = mockContinueNode(input = buildJsonObject {}, actions = listOf(name, untyped))
+
+        val result = JourneyNodeMapper.map(node)
+
+        assertEquals(NodeType.FAILURE_NODE, result.type)
+        assertNull(result.callbacks)
+        assertTrue(result.cause?.contains("missing a \"type\" field") == true)
     }
 
     // --- Helpers -----------------------------------------------------------------------------

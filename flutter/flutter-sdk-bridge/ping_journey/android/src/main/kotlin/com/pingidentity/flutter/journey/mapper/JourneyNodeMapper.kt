@@ -50,13 +50,19 @@ internal object JourneyNodeMapper {
     fun map(node: Node): NodeMessage =
         when (node) {
             is ContinueNode ->
-                NodeMessage(
-                    type = NodeType.CONTINUE_NODE,
-                    header = node.header,
-                    pageDescription = node.description,
-                    stage = node.stage,
-                    callbacks = mapCallbacks(node),
-                )
+                try {
+                    NodeMessage(
+                        type = NodeType.CONTINUE_NODE,
+                        header = node.header,
+                        pageDescription = node.description,
+                        stage = node.stage,
+                        callbacks = mapCallbacks(node),
+                    )
+                } catch (e: IllegalStateException) {
+                    // A callback with no `"type"` can't be addressed on the wire. Report it as a
+                    // failure node with the reason, the same as iOS, instead of failing the call.
+                    NodeMessage(type = NodeType.FAILURE_NODE, cause = e.message ?: e.toString())
+                }
             is SuccessNode ->
                 NodeMessage(
                     type = NodeType.SUCCESS_NODE,

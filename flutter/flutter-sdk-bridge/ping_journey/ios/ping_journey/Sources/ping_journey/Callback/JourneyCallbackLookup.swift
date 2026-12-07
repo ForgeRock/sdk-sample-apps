@@ -18,16 +18,24 @@ enum JourneyCallbackLookup {
     /// release-build symbol stripping — unlike `String(describing: type(of:))`, which reflects the
     /// Swift runtime type name and isn't a wire-format guarantee.
     static func callbackType(_ callback: any Callback) throws -> String {
-        guard let abstractCallback = callback as? AbstractCallback,
-              let type = abstractCallback.json[JourneyConstants.type] as? String else {
+        guard let type = callbackTypeOrNil(callback) else {
             throw JourneyHostApiError.callbackApply("Callback is missing a \"type\" field: \(callback)")
         }
         return type
     }
 
+    /// Like `callbackType`, but `nil` instead of throwing when the callback has no `"type"`.
+    private static func callbackTypeOrNil(_ callback: any Callback) -> String? {
+        (callback as? AbstractCallback)?.json[JourneyConstants.type] as? String
+    }
+
     /// The `index`th callback of `type` in `node`, or `nil` if there is none.
-    static func find(in node: ContinueNode, type: String, index: Int) throws -> (any Callback)? {
-        let matching = try node.callbacks.filter { try callbackType($0) == type }
+    ///
+    /// A sibling callback with no `"type"` can't match any `type`, so it is skipped rather than
+    /// failing the lookup for unrelated callbacks. (The node mapper rejects such a node before Dart
+    /// ever sees it, so this only matters if one is already cached.)
+    static func find(in node: ContinueNode, type: String, index: Int) -> (any Callback)? {
+        let matching = node.callbacks.filter { callbackTypeOrNil($0) == type }
         guard index >= 0, index < matching.count else { return nil }
         return matching[index]
     }

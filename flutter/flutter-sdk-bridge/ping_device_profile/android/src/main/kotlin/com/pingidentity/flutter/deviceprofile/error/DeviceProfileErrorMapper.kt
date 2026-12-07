@@ -13,6 +13,11 @@ import com.pingidentity.flutter.deviceprofile.FlutterError
  * Classifies a native failure into a Pigeon [FlutterError] carrying a stable per-operation
  * [FlutterError.code] plus a small `type` classification in [FlutterError.details], surfaced to
  * Dart as `PingException.type`. Mirrors the sibling modules' mappers.
+ *
+ * The [SecurityException] -> `permission` branch is defensive only: the native `device-profile`
+ * SDK (2.2.0) never throws it for a denied location permission. It catches every exception in the
+ * location step and completes the collection with location omitted, so a denial reaches Dart as a
+ * successful `collect()`, not as an error.
  */
 internal object DeviceProfileErrorMapper {
     /** Wraps a caught [Throwable] as a classified [FlutterError], unless it already is one. */

@@ -7,6 +7,7 @@
 
 package com.pingidentity.flutter.journey
 
+import android.util.Log
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.PasswordCallback
 import com.pingidentity.journey.plugin.AbstractCallback
@@ -23,7 +24,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
@@ -100,6 +105,24 @@ class ActiveNodeStateTest {
             runBlocking { state.withItem("NameCallback", 1) { it } }
         }
     }
+
+    @Test
+    fun `withItem skips a sibling callback that has no type instead of failing the lookup`() =
+        runBlocking<Unit> {
+            val name = NameCallback().withType("NameCallback")
+            val typeless = PasswordCallback().apply {
+                // Initialized, but its JSON carries no "type" to address it by.
+                (this as AbstractCallback).init(buildJsonObject { put("other", "value") })
+            }
+            val state = ActiveNodeState().apply { set(mockNode(typeless, name)) }
+
+            assertSame(name, state.withItem("NameCallback", 0) { it })
+            // The typeless callback matches no type, so an index past the typed ones is still
+            // reported as a bad type/index pair, not as an IllegalStateException.
+            assertFailsWith<IllegalArgumentException> {
+                state.withItem("PasswordCallback", 0) { it }
+            }
+        }
 
     @Test
     fun `set replaces the node so lookups see the new one`() = runBlocking {
@@ -193,6 +216,57 @@ class ActiveNodeStateTest {
         }
 
         assertSame(previous, state.current)
+        // A failed restart leaves the previous node in use, so it must not be closed.
+        verify(previous, never()).close()
+    }
+
+    @Test
+    fun `startWith closes the node it replaces, after start has returned`() = runBlocking {
+        val previous = mockNode(NameCallback().withType("NameCallback"))
+        val started = mockNode(NameCallback().withType("NameCallback"))
+        val state = ActiveNodeState().apply { set(previous) }
+
+        val result = state.startWith {
+            // Still in use while the native start() is running.
+            verify(previous, never()).close()
+            started
+        }
+
+        assertSame(started, result)
+        assertSame(started, state.current)
+        verify(previous).close()
+        verify(started, never()).close()
+    }
+
+    @Test
+    fun `startWith still caches and returns the new node when closing the old one fails`() =
+        // `android.util.Log` isn't available on the JVM, so stand in for it while the failure is
+        // logged. The mock is thread-local; runBlocking keeps everything on this thread.
+        mockStatic(Log::class.java).use { log ->
+            runBlocking<Unit> {
+                val previous = mockNode(NameCallback().withType("NameCallback"))
+                doThrow(RuntimeException("close failed")).`when`(previous).close()
+                val started = mockNode(NameCallback().withType("NameCallback"))
+                val state = ActiveNodeState().apply { set(previous) }
+
+                val result = state.startWith { started }
+
+                assertSame(started, result)
+                assertSame(started, state.current)
+                verify(previous).close()
+                log.verify { Log.w(anyString(), anyString(), any(Throwable::class.java)) }
+            }
+        }
+
+    @Test
+    fun `startWith does not close the new node when start returns the cached one`() = runBlocking {
+        val node = mockNode(NameCallback().withType("NameCallback"))
+        val state = ActiveNodeState().apply { set(node) }
+
+        state.startWith { node }
+
+        verify(node, never()).close()
+        assertSame(node, state.current)
     }
 
     @Test
