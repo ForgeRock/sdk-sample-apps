@@ -166,6 +166,67 @@ final class JourneyNodeMapperTests: XCTestCase {
         XCTAssertEqual(message.messageType, "information")
     }
 
+    func testMapCallbackMapsConfirmationCallbackPromptOptionsAndMessageType() async {
+        let callback = ConfirmationCallback()
+        _ = await callback.initialize(
+            with: [
+                "type": "ConfirmationCallback",
+                "output": [
+                    ["name": "prompt", "value": "Proceed?"],
+                    ["name": "messageType", "value": 1],
+                    ["name": "optionType", "value": 1],
+                    ["name": "options", "value": ["Yes", "No", "Cancel"]],
+                ]
+            ]
+        )
+
+        let message = await mapSingleCallback(callback)
+
+        XCTAssertEqual(message.type, "ConfirmationCallback")
+        XCTAssertEqual(message.prompt, "Proceed?")
+        XCTAssertEqual(message.choices as? [String], ["Yes", "No", "Cancel"])
+        XCTAssertEqual(message.messageType?.lowercased(), "warning")
+        XCTAssertNil(message.selectedIndex)
+    }
+
+    func testMapCallbackMapsPollingWaitCallbackMessageAndWaitTimeInMilliseconds() async {
+        let callback = PollingWaitCallback()
+        _ = await callback.initialize(
+            with: [
+                "type": "PollingWaitCallback",
+                "output": [
+                    ["name": "waitTime", "value": "5000"],
+                    ["name": "message", "value": "Please wait"],
+                ]
+            ]
+        )
+
+        let message = await mapSingleCallback(callback)
+
+        XCTAssertEqual(message.type, "PollingWaitCallback")
+        XCTAssertEqual(message.message, "Please wait")
+        XCTAssertEqual(message.waitTimeMillis, 5000)
+    }
+
+    func testMapCallbackMapsSuspendedTextOutputCallbackWithItsOwnWireType() async {
+        let callback = SuspendedTextOutputCallback()
+        _ = await callback.initialize(
+            with: [
+                "type": "SuspendedTextOutputCallback",
+                "output": [
+                    ["name": "message", "value": "Check your email"],
+                    ["name": "messageType", "value": "0"],
+                ]
+            ]
+        )
+
+        let message = await mapSingleCallback(callback)
+
+        XCTAssertEqual(message.type, "SuspendedTextOutputCallback")
+        XCTAssertEqual(message.message, "Check your email")
+        XCTAssertEqual(message.messageType, "information")
+    }
+
     func testMapCallbackMapsChoiceCallbackPromptChoicesDefaultChoiceAndSelectedIndex() async {
         let callback = ChoiceCallback()
         _ = await callback.initialize(

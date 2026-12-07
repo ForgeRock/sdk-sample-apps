@@ -15,12 +15,15 @@ import 'package:flutter_journey/ui/core/widgets/primary_button.dart';
 import 'package:flutter_journey/ui/features/journey/view_models/journey_view_model.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/boolean_attribute_input_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/choice_callback_view.dart';
+import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/confirmation_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/device_profile_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/kba_create_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/name_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/number_attribute_input_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/password_callback_view.dart';
+import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/polling_wait_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/string_attribute_input_callback_view.dart';
+import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/suspended_text_output_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/terms_and_conditions_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/text_input_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/text_output_callback_view.dart';
@@ -98,6 +101,18 @@ class _ContinueNodeView extends StatelessWidget {
   final ContinueNode node;
   final JourneyViewModel viewModel;
 
+  /// Whether the shared Next button is offered. Callbacks that submit or advance the node
+  /// themselves (a confirmation button, a polling timer) or hold it until something else happens
+  /// (a suspended journey waiting for its emailed link) suppress it. This mirrors the Kotlin and
+  /// SwiftUI samples' `showNext` logic, which hide it for Confirmation and SuspendedTextOutput;
+  /// PollingWait is suppressed here too, since a manual Next would race its auto-advance.
+  static bool _showNext(ContinueNode node) => !node.callbacks.any(
+    (callback) =>
+        callback is ConfirmationCallback ||
+        callback is PollingWaitCallback ||
+        callback is SuspendedTextOutputCallback,
+  );
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -162,6 +177,20 @@ class _ContinueNodeView extends StatelessWidget {
                 TextOutputCallback() => TextOutputCallbackView(
                   callback: callback,
                 ),
+                SuspendedTextOutputCallback() =>
+                  SuspendedTextOutputCallbackView(callback: callback),
+                ConfirmationCallback() => ConfirmationCallbackView(
+                  callback: callback,
+                  enabled: !viewModel.loading,
+                  onSelected: viewModel.next,
+                ),
+                PollingWaitCallback() => PollingWaitCallbackView(
+                  callback: callback,
+                  onTimeout: () async {
+                    final ran = await viewModel.next();
+                    return ran && viewModel.error == null;
+                  },
+                ),
                 StringAttributeInputCallback() =>
                   StringAttributeInputCallbackView(
                     callback: callback,
@@ -190,12 +219,14 @@ class _ContinueNodeView extends StatelessWidget {
                 ),
               },
             ),
-          const SizedBox(height: 16),
-          PrimaryButton(
-            label: 'Next',
-            onPressed: viewModel.next,
-            loading: viewModel.loading,
-          ),
+          if (_showNext(node)) ...[
+            const SizedBox(height: 16),
+            PrimaryButton(
+              label: 'Next',
+              onPressed: viewModel.next,
+              loading: viewModel.loading,
+            ),
+          ],
         ],
       ),
     );

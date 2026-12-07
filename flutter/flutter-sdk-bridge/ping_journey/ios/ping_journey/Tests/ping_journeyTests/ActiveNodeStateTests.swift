@@ -211,6 +211,26 @@ final class ActiveNodeStateTests: XCTestCase {
         XCTAssertTrue(state.current === node)
     }
 
+    func testStartWithRethrowsAndKeepsThePreviousNodeOpenWhenStartThrows() async throws {
+        struct StartFailed: Error {}
+        let closes = CloseRecorder()
+        let previous = makeContinueNode(actions: [closes])
+        let state = ActiveNodeState()
+        state.set(previous)
+
+        do {
+            _ = try await state.startWith { throw StartFailed() }
+            XCTFail("expected startWith to rethrow")
+        } catch is StartFailed {
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+
+        // A rejected resume or a failed start leaves the previous node in use, so it isn't closed.
+        XCTAssertTrue(state.current === previous)
+        XCTAssertEqual(closes.closeCount, 0)
+    }
+
     func testStartWithWaitsForAnInFlightWithItemBeforeReplacingTheNode() async throws {
         let oldCallback = await makeCallback(NameCallback(), type: "NameCallback")
         let newNode = makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")])

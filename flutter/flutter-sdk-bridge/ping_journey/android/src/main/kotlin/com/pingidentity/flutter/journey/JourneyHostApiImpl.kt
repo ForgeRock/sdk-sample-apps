@@ -14,10 +14,14 @@ import com.pingidentity.flutter.journey.error.JourneyErrorCodes
 import com.pingidentity.flutter.journey.error.JourneyErrorMapper
 import com.pingidentity.flutter.journey.error.classifyError
 import com.pingidentity.flutter.journey.mapper.JourneyNodeMapper
+import com.pingidentity.journey.resume
 import com.pingidentity.journey.start
 import com.pingidentity.journey.user
 import com.pingidentity.oidc.Token
+import android.net.Uri
 import android.util.Log
+import com.pingidentity.orchestrate.ErrorNode
+import com.pingidentity.orchestrate.FailureNode
 import com.pingidentity.utils.Result as PingResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +94,42 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                 }
             }
             callback(result.classifyError(JourneyErrorCodes.NEXT))
+        }
+    }
+
+    override fun resume(
+        journeyId: String,
+        uri: String,
+        callback: (Result<NodeMessage>) -> Unit
+    ) {
+        scope.launch {
+            val result = runCatching {
+                JourneyResumeUri.requireSuspendedId(uri)
+                val handle = resolveHandle(journeyId)
+                // Like start(), a resume replaces the active node: it runs under the same lock as
+                // next() and an add-on's withItem, and the node it replaces is closed once the new
+                // one is cached. A rejected resume throws inside the block, so the previously
+                // cached node, if any, is left untouched.
+                val node =
+                    handle.activeNode.startWith {
+                        when (val resumed = handle.journey.resume(Uri.parse(uri.trim()))) {
+                            // A rejected resume (stale/used link) is a failed operation, not a
+                            // node to render — surfaced as a typed error.
+                            is ErrorNode ->
+                                throw FlutterError(
+                                    JourneyErrorCodes.RESUME,
+                                    resumed.message.ifBlank {
+                                        "The resume link was rejected by the server"
+                                    },
+                                    "exchange",
+                                )
+                            is FailureNode -> throw resumed.cause
+                            else -> resumed
+                        }
+                    }
+                JourneyNodeMapper.map(node)
+            }
+            callback(result.classifyError(JourneyErrorCodes.RESUME))
         }
     }
 

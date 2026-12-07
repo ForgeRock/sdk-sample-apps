@@ -120,12 +120,30 @@ class NodeMapper {
       defaultText: message.defaultText ?? '',
       text: message.value as String?,
     ),
-    CallbackType.textOutputCallback ||
-    CallbackType.suspendedTextOutputCallback => TextOutputCallback(
+    CallbackType.textOutputCallback => TextOutputCallback(
       type: message.type,
       index: message.index,
       message: message.message ?? '',
       messageType: message.messageType,
+    ),
+    CallbackType.suspendedTextOutputCallback => SuspendedTextOutputCallback(
+      type: message.type,
+      index: message.index,
+      message: message.message ?? '',
+      messageType: message.messageType,
+    ),
+    CallbackType.confirmationCallback => ConfirmationCallback(
+      type: message.type,
+      index: message.index,
+      prompt: message.prompt,
+      options: message.choices?.whereType<String>().toList() ?? const [],
+      messageType: message.messageType,
+    ),
+    CallbackType.pollingWaitCallback => PollingWaitCallback(
+      type: message.type,
+      index: message.index,
+      message: message.message ?? '',
+      waitTime: Duration(milliseconds: message.waitTimeMillis ?? 0),
     ),
     CallbackType.stringAttributeInputCallback => StringAttributeInputCallback(
       type: message.type,

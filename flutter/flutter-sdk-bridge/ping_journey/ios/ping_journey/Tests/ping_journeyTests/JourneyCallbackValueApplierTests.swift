@@ -150,6 +150,30 @@ final class JourneyCallbackValueApplierTests: XCTestCase {
         }
     }
 
+    func testAppliesNumericValueOntoConfirmationCallbackSelectedIndex() async throws {
+        let callback = ConfirmationCallback()
+        try await apply(callback, type: "ConfirmationCallback", value: NSNumber(value: 1))
+
+        XCTAssertEqual(callback.selectedIndex, 1)
+    }
+
+    func testThrowsUnsupportedForPollingWaitCallbackWhichTakesNoValue() async throws {
+        let callback = PollingWaitCallback()
+        _ = await callback.initialize(with: ["type": "PollingWaitCallback"])
+        let node = makeContinueNode(actions: [callback])
+
+        XCTAssertThrowsError(
+            try JourneyCallbackValueApplier.apply(
+                node,
+                values: [CallbackValueMessage(type: "PollingWaitCallback", index: 0, value: NSNumber(value: 1))]
+            )
+        ) { error in
+            guard case JourneyHostApiError.unsupported = error else {
+                return XCTFail("Expected .unsupported, got \(error)")
+            }
+        }
+    }
+
     func testThrowsCallbackApplyWhenValueTypeMismatchesExpectedType() async throws {
         let callback = NameCallback()
         _ = await callback.initialize(with: ["type": "NameCallback"])

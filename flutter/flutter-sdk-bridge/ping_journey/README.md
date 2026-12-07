@@ -65,11 +65,33 @@ The v1 callback set above is closed, but Journey pages can carry callback types 
 The generated Pigeon code (`lib/src/messages.g.dart`) is intentionally low-level — flat messages, no sealed types. `ping_journey.dart` and the rest of `lib/src/` wrap it in the API the sample app actually uses:
 
 - `journey_node.dart` — `sealed class JourneyNode`: `ContinueNode(journeyId, callbacks, header?, description?, stage?)`, `SuccessNode`, `ErrorNode(message, status?)`, `FailureNode(cause)`.
-- `callback/*.dart` — `sealed class Callback` and one subclass per v1 callback type (`NameCallback`, `PasswordCallback`, `ChoiceCallback`, `KbaCreateCallback`, `TermsAndConditionsCallback`, ...), each exposing a mutable field the UI sets and a `toValue()` that produces a `CallbackValueMessage` (`null` for output-only callbacks like `TextOutputCallback`).
-- `journey_client.dart` — `JourneyClient`: `.configure(JourneyConfig)`, `.start(name, {forceAuth, noSession})`, `.next(ContinueNode)`, `.user()`, `.signOff()`, `.dispose()`. This is the type the sample app's repository layer depends on.
+- `callback/*.dart` — `sealed class Callback` and one subclass per supported callback type (`NameCallback`, `PasswordCallback`, `ChoiceCallback`, `KbaCreateCallback`, `TermsAndConditionsCallback`, ..., plus the flow-control callbacks below), each exposing a mutable field the UI sets and a `toValue()` that produces a `CallbackValueMessage` (`null` for callbacks that contribute no value, like `TextOutputCallback`).
+- `journey_client.dart` — `JourneyClient`: `.configure(JourneyConfig)`, `.start(name, {forceAuth, noSession})`, `.next(ContinueNode)`, `.resume(uri)`, `.user()`, `.signOff()`, `.dispose()`. This is the type the sample app's repository layer depends on.
 - `node_mapper.dart` — `NodeMessage` → sealed `JourneyNode` via a switch expression on `NodeType` (exhaustiveness checked by `dart analyze`), re-inflating each `CallbackMessage` into its typed `Callback` subclass.
 - `callback_helpers.dart` — pure logic (no platform calls) deciding which widget a callback renders as and whether it's interactive or output-only.
 - Native failures surface as `PlatformException` and are caught and rethrown as `ping_core`'s typed `PingException`, so callers never need to know a platform channel is involved.
+
+## Flow-control callbacks and resuming a suspended journey
+
+Three callbacks change how a journey advances, because unlike the input callbacks they don't wait for a Next tap:
+
+| Callback | Dart type | Contributes a value | How the UI should advance |
+|---|---|---|---|
+| `ConfirmationCallback` | `ConfirmationCallback` (`options`, `selectedIndex`) | the selected option index, once chosen | submit as soon as an option is picked |
+| `PollingWaitCallback` | `PollingWaitCallback` (`message`, `waitTime`) | none | call `next()` after `waitTime` |
+| `SuspendedTextOutputCallback` | `SuspendedTextOutputCallback` (`message`) | none | don't — hold until the emailed link is opened |
+
+`CallbackHelpers.resolveFieldKind` classifies them as `confirmation`, `polling` and `output`. A node containing any of them should hide a shared Next button; `PollingWaitCallback` is `ExecutionMode.autoCapable`.
+
+`JourneyClient.resume(uri)` continues a journey suspended by an Email Suspend node, from the link the user opens in their email. It takes the same path as `next()`: the returned node is cached natively, so `next()` works on it afterwards.
+
+- `uri` must carry the `suspendedId` query parameter. Its scheme and host are not inspected, so a custom-scheme link and an https link both work.
+- A `uri` that is empty, malformed, or lacks `suspendedId` throws a `PingException` with `code: JOURNEY_RESUME_ERROR` and `type: argument`, before any network call. This is checked in the bridge because native Android would otherwise silently start an ordinary journey.
+- A link the server rejects (stale, already used, or expired) throws a `PingException` with `type: exchange`. Network failures use the same classification as `start()`/`next()`.
+- On any failure the previously active node is left in place.
+- The `journeyId` is bound to the `JourneyClient`, so resuming continues on the same configured client. If the app was killed while the user was in their mail app, configure a new client first; the suspended state lives on the server, keyed by `suspendedId`.
+
+Receiving the link is the host app's job (an Android intent filter, an iOS `CFBundleURLTypes` entry, and a router route) — see [`flutter-journey`'s README](../../flutter-journey/README.md#resuming-a-suspended-journey-deep-link) for a working setup.
 
 ## Native implementation shape
 
@@ -84,6 +106,7 @@ Both platforms follow the same layering, so a change on one side has an obvious 
 | Node → wire message | `mapper/JourneyNodeMapper.kt` | `Mapper/JourneyNodeMapper.swift` |
 | Wire values → callback | `callback/JourneyCallbackValueApplier.kt` | `Callback/JourneyCallbackValueApplier.swift` |
 | Native error → wire error | `error/JourneyErrorMapper.kt` | `Error/JourneyErrorMapper.swift` |
+| Resume URI validation | `JourneyResumeUri.kt` | `JourneyResumeUri.swift` |
 
 `ErrorNode.status` is present on iOS but has no Android equivalent, hence nullable on the wire — a platform difference in the native SDKs themselves, not a bridge limitation.
 

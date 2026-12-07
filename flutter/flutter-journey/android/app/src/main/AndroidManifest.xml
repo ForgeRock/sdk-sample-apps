@@ -29,6 +29,16 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Receives the emailed "resume" link from an Email Suspend node. The scheme and
+                 host must match the return URL configured on that node and `ResumeLink` in
+                 lib/routing/resume_link.dart. Flutter delivers the link to go_router, which routes
+                 it to /resume. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="com.pingidentity.flutter.journey" android:host="resume"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

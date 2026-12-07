@@ -86,6 +86,44 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
         }
     }
 
+    func resume(
+        journeyId: String,
+        uri: String,
+        completion: @escaping (Result<NodeMessage, Error>) -> Void
+    ) {
+        Task {
+            do {
+                let url = try JourneyResumeUri.validated(uri)
+                guard let handle = await resolveHandle(journeyId) else {
+                    throw JourneyHostApiError.journeyNotFound(journeyId)
+                }
+                // Like start(), a resume replaces the active node: it runs on the same serializer
+                // as next() and an add-on's withItem, and the node it replaces is closed once the
+                // new one is cached. A rejected resume throws inside the block, so the previously
+                // cached node, if any, is left untouched.
+                let node = try await handle.activeNode.startWith {
+                    let resumed = await handle.journey.resume(url)
+                    switch resumed {
+                    // A rejected resume (stale/used link) is a failed operation, not a node to
+                    // render — surfaced as a typed error.
+                    case let errorNode as ErrorNode:
+                        let reason = errorNode.message.isEmpty
+                            ? "The resume link was rejected by the server"
+                            : errorNode.message
+                        throw PigeonError(code: JourneyErrorCodes.resume, message: reason, details: "exchange")
+                    case let failureNode as FailureNode:
+                        throw failureNode.cause
+                    default:
+                        return resumed
+                    }
+                }
+                completion(.success(JourneyNodeMapper.map(node)))
+            } catch {
+                completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.resume, error)))
+            }
+        }
+    }
+
     func getSession(journeyId: String, completion: @escaping (Result<SessionMessage?, Error>) -> Void) {
         Task {
             guard let handle = await resolveHandle(journeyId) else {

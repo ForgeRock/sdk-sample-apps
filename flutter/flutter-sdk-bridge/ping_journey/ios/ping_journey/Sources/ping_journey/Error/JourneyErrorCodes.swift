@@ -10,6 +10,7 @@ enum JourneyErrorCodes {
     static let configure = "JOURNEY_CONFIGURE_ERROR"
     static let start = "JOURNEY_START_ERROR"
     static let next = "JOURNEY_NEXT_ERROR"
+    static let resume = "JOURNEY_RESUME_ERROR"
     static let getSession = "JOURNEY_GET_SESSION_ERROR"
     static let refreshToken = "JOURNEY_REFRESH_ERROR"
     static let revokeToken = "JOURNEY_REVOKE_ERROR"

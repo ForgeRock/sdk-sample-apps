@@ -75,12 +75,15 @@ final class ActiveNodeState: @unchecked Sendable {
     /// release resources. The native `start()` doesn't do this (only `next()` closes the node it
     /// advances from), so without it a restart would leave the old node open.
     ///
-    /// - Throws: `ActiveNodeError.reentrantLock` if called from inside an operation already holding
-    ///   this lock.
-    func startWith(_ start: @escaping @Sendable () async -> Node) async throws -> Node {
+    /// If `start` throws, nothing is cached or closed and the previous node is left in place, and
+    /// the error is rethrown.
+    ///
+    /// - Throws: whatever `start` throws; `ActiveNodeError.reentrantLock` if called from inside an
+    ///   operation already holding this lock.
+    func startWith(_ start: @escaping @Sendable () async throws -> Node) async throws -> Node {
         try await serialized { [self] in
             let previous = current
-            let started = await start()
+            let started = try await start()
             set(started)
             if let previous, previous !== (started as? ContinueNode) {
                 previous.close()

@@ -425,6 +425,7 @@ void main() {
           ], // failedPolicies
           true, // echoOn
           null, // messageType
+          null, // waitTimeMillis
           null, // raw
         ]);
 
@@ -458,5 +459,98 @@ void main() {
       expect(value.type, 'BooleanAttributeInputCallback');
       expect(value.value, true);
     });
+  });
+
+  group('NodeMapper.mapCallback flow-control callbacks', () {
+    test('ConfirmationCallback maps prompt, options and message type', () {
+      final callback =
+          _mapCallback(
+                CallbackMessage(
+                  type: 'ConfirmationCallback',
+                  index: 0,
+                  prompt: 'Proceed?',
+                  choices: ['Yes', 'No', 'Cancel'],
+                  messageType: 'WARNING',
+                ),
+              )
+              as ConfirmationCallback;
+
+      expect(callback.prompt, 'Proceed?');
+      expect(callback.options, ['Yes', 'No', 'Cancel']);
+      expect(callback.messageType, TextOutputMessageType.warning);
+      expect(callback.selectedIndex, isNull);
+    });
+
+    test(
+      'ConfirmationCallback contributes no value until an option is chosen',
+      () {
+        final callback =
+            _mapCallback(
+                  CallbackMessage(
+                    type: 'ConfirmationCallback',
+                    index: 0,
+                    choices: ['Yes', 'No'],
+                  ),
+                )
+                as ConfirmationCallback;
+        expect(callback.toValue(), isNull);
+
+        callback.selectedIndex = 1;
+
+        final value = callback.toValue()!;
+        expect(value.type, 'ConfirmationCallback');
+        expect(value.index, 0);
+        expect(value.value, 1);
+      },
+    );
+
+    test(
+      'PollingWaitCallback maps message and waitTime, and submits nothing',
+      () {
+        final callback =
+            _mapCallback(
+                  CallbackMessage(
+                    type: 'PollingWaitCallback',
+                    index: 0,
+                    message: 'Please wait',
+                    waitTimeMillis: 5000,
+                  ),
+                )
+                as PollingWaitCallback;
+
+        expect(callback.message, 'Please wait');
+        expect(callback.waitTime, const Duration(seconds: 5));
+        expect(callback.toValue(), isNull);
+      },
+    );
+
+    test('PollingWaitCallback without a waitTime defaults to zero', () {
+      final callback =
+          _mapCallback(CallbackMessage(type: 'PollingWaitCallback', index: 0))
+              as PollingWaitCallback;
+
+      expect(callback.waitTime, Duration.zero);
+    });
+
+    test(
+      'SuspendedTextOutputCallback maps to its own type, not TextOutputCallback',
+      () {
+        final callback = _mapCallback(
+          CallbackMessage(
+            type: 'SuspendedTextOutputCallback',
+            index: 0,
+            message: 'Check your email',
+            messageType: 'information',
+          ),
+        );
+
+        expect(callback, isA<SuspendedTextOutputCallback>());
+        expect(callback, isNot(isA<TextOutputCallback>()));
+        final suspended = callback as SuspendedTextOutputCallback;
+        expect(suspended.message, 'Check your email');
+        expect(suspended.messageType, TextOutputMessageType.information);
+        expect(suspended.toValue(), isNull);
+      },
+    );
   });
 }

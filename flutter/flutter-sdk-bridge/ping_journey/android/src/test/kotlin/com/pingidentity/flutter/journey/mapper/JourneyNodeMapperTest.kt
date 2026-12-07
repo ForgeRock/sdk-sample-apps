@@ -9,10 +9,13 @@ package com.pingidentity.flutter.journey.mapper
 
 import com.pingidentity.flutter.journey.NodeType
 import com.pingidentity.journey.callback.ChoiceCallback
+import com.pingidentity.journey.callback.ConfirmationCallback
 import com.pingidentity.journey.callback.KbaCreateCallback
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.PasswordCallback
+import com.pingidentity.journey.callback.PollingWaitCallback
 import com.pingidentity.journey.callback.StringAttributeInputCallback
+import com.pingidentity.journey.callback.SuspendedTextOutputCallback
 import com.pingidentity.journey.callback.TextOutputCallback
 import com.pingidentity.journey.callback.ValidatedUsernameCallback
 import com.pingidentity.journey.plugin.AbstractCallback
@@ -221,6 +224,96 @@ class JourneyNodeMapperTest {
 
         assertEquals("TextOutputCallback", message.type)
         assertEquals("Hello!", message.message)
+        assertEquals("INFORMATION", message.messageType)
+    }
+
+    @Test
+    fun `mapCallback maps ConfirmationCallback prompt, options and messageType without reading selectedIndex`() {
+        val callback = ConfirmationCallback().apply {
+            init(
+                buildJsonObject {
+                    put("type", "ConfirmationCallback")
+                    put(
+                        "output",
+                        buildJsonArray {
+                            add(buildJsonObject { put("name", "prompt"); put("value", "Proceed?") })
+                            add(buildJsonObject { put("name", "messageType"); put("value", 1) })
+                            add(buildJsonObject { put("name", "optionType"); put("value", 1) })
+                            add(buildJsonObject { put("name", "defaultOption"); put("value", 0) })
+                            add(
+                                buildJsonObject {
+                                    put("name", "options")
+                                    put(
+                                        "value",
+                                        buildJsonArray {
+                                            add(JsonPrimitive("Yes"))
+                                            add(JsonPrimitive("No"))
+                                            add(JsonPrimitive("Cancel"))
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+
+        // selectedIndex is a lateinit that throws until set — mapping must not touch it.
+        val message = mapSingleCallback(callback)
+
+        assertEquals("ConfirmationCallback", message.type)
+        assertEquals("Proceed?", message.prompt)
+        assertEquals(listOf("Yes", "No", "Cancel"), message.choices)
+        assertEquals("WARNING", message.messageType)
+        assertEquals(null, message.selectedIndex)
+    }
+
+    @Test
+    fun `mapCallback maps PollingWaitCallback message and waitTime in milliseconds`() {
+        val callback = PollingWaitCallback().apply {
+            init(
+                buildJsonObject {
+                    put("type", "PollingWaitCallback")
+                    put(
+                        "output",
+                        buildJsonArray {
+                            add(buildJsonObject { put("name", "waitTime"); put("value", "5000") })
+                            add(buildJsonObject { put("name", "message"); put("value", "Please wait") })
+                        },
+                    )
+                },
+            )
+        }
+
+        val message = mapSingleCallback(callback)
+
+        assertEquals("PollingWaitCallback", message.type)
+        assertEquals("Please wait", message.message)
+        assertEquals(5000L, message.waitTimeMillis)
+    }
+
+    @Test
+    fun `mapCallback maps SuspendedTextOutputCallback with its own wire type`() {
+        val callback = SuspendedTextOutputCallback().apply {
+            init(
+                buildJsonObject {
+                    put("type", "SuspendedTextOutputCallback")
+                    put(
+                        "output",
+                        buildJsonArray {
+                            add(buildJsonObject { put("name", "message"); put("value", "Check your email") })
+                            add(buildJsonObject { put("name", "messageType"); put("value", 0) })
+                        },
+                    )
+                },
+            )
+        }
+
+        val message = mapSingleCallback(callback)
+
+        assertEquals("SuspendedTextOutputCallback", message.type)
+        assertEquals("Check your email", message.message)
         assertEquals("INFORMATION", message.messageType)
     }
 
