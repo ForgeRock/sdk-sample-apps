@@ -8,6 +8,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:ping_device_profile/ping_device_profile.dart';
 import 'package:ping_journey/ping_journey.dart';
 
 import 'package:flutter_journey/data/journey_repository.dart';
@@ -41,6 +42,18 @@ class JourneyViewModel extends ChangeNotifier {
     final current = _node;
     if (current is! ContinueNode) return Future.value(false);
     return _run(() => _repository.next(current));
+  }
+
+  /// Runs the device profile collection for [callback] and advances the journey — one automatic
+  /// step, since there is nothing for the user to fill in. Goes through [_run] so a collection
+  /// failure surfaces in the same error banner as any other step.
+  Future<bool> collectDeviceProfile(DeviceProfileCallback callback) {
+    final current = _node;
+    if (current is! ContinueNode) return Future.value(false);
+    return _run(() async {
+      await callback.collect();
+      return _repository.next(current);
+    });
   }
 
   /// Continues a suspended journey from [uri] — the link emailed by an Email Suspend node. On a

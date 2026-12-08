@@ -94,6 +94,20 @@ final class JourneyNodeMapperTests: XCTestCase {
         XCTAssertEqual(result.callbacks?.count, 1)
     }
 
+    func testMapContinueNodeCarriesTheNodeSerialItIsGivenAndNoneWhenItIsNot() {
+        let node = makeContinueNode(input: [:], actions: [])
+
+        XCTAssertEqual(JourneyNodeMapper.map(node, nodeSerial: 7).nodeSerial, 7)
+        XCTAssertNil(JourneyNodeMapper.map(node).nodeSerial)
+    }
+
+    func testMapPutsNoNodeSerialOnANodeThatIsNotAContinueNode() {
+        // Only a ContinueNode holds callbacks an add-on can address, so only it needs a serial.
+        let result = JourneyNodeMapper.map(SuccessNode(session: EmptySession()), nodeSerial: 7)
+
+        XCTAssertNil(result.nodeSerial)
+    }
+
     func testMapContinueNodeWithNoPageMetadataDefaultsToEmptyStrings() {
         let node = makeContinueNode(input: [:], actions: [])
 
@@ -317,6 +331,20 @@ final class JourneyNodeMapperTests: XCTestCase {
         XCTAssertEqual(callbacks[1]!.index, 0)
         XCTAssertEqual(callbacks[2]!.type, "NameCallback")
         XCTAssertEqual(callbacks[2]!.index, 1)
+    }
+
+    func testMapContinueNodeWithACallbackMissingItsTypeFallsBackToFailureNode() async {
+        let name = NameCallback()
+        _ = await name.initialize(with: ["type": "NameCallback"])
+        // Never initialized, so its JSON has no "type" to address it by on the wire.
+        let untyped = PasswordCallback()
+        let node = makeContinueNode(input: [:], actions: [name, untyped])
+
+        let result = JourneyNodeMapper.map(node)
+
+        XCTAssertEqual(result.type, .failureNode)
+        XCTAssertNil(result.callbacks)
+        XCTAssertTrue(result.cause?.contains("missing a \"type\" field") == true)
     }
 
     // --- Helpers -----------------------------------------------------------------------------

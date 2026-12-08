@@ -51,11 +51,22 @@ graph LR
 
 On the way back, Dart addresses each answered callback by `{ type, index }` rather than sending a whole object back; native re-resolves that pair against the `ContinueNode` it already has cached in `CoreRuntime` and applies the value to the real callback (`JourneyCallbackValueApplier`) before calling the native SDK's own `next()`.
 
+### Add-on callbacks
+
+The v1 callback set above is closed, but Journey pages can carry callback types belonging to optional native modules (device profile, device binding, FIDO). An add-on package contributes a Dart type for those:
+
+- `ping_journey` declares `abstract base class AddOnCallback extends Callback` (the one open branch of the sealed hierarchy) and a registry: `Callback.registerAddOn(type, factory)`, keyed by the callback's server `"type"` string. A later registration for the same type replaces an earlier one; registering a core type throws.
+- `NodeMapper` consults the registry before falling back to the placeholder `TextOutputCallback` it renders for unknown types. An add-on callback submits nothing by default (`toValue()` returns `null`), because the native callback holds its own result and the generic `next()` carries it.
+- The factory receives the node's `journeyId` and `nodeSerial` along with the wire message, and `AddOnCallback` exposes both plus the callback's full server JSON (`raw`), which is everything an add-on needs to call back into native against the same live callback — through `ping_core`'s `ActiveNodeAccess` seam, which hands the live item out under the same lock that serializes `next()`.
+- **A callback can only act on its own node.** Native assigns every cached node a strictly increasing serial (`NodeMessage.nodeSerial` → `ContinueNode.nodeSerial`), and an add-on sends it back with each call. `ActiveNodeAccess.withItem` checks it under the lock and rejects a serial that is no longer current with a `state` error, so a callback from node A can't be applied to node B when B holds a callback of the same type at the same index (a tree that loops back, say).
+- **A submit can only act on its own node, either.** `JourneyClient.next(node)` sends `node.nodeSerial` too, and native checks it under the same lock before applying any value. A double tap on one node therefore advances the Journey once: the second submit finds the node already submitted and throws a `state` error, instead of applying the first page's values to the second page and advancing it. A submit that *fails* (a network error, say) doesn't move the serial, so retrying the same node works. A `next()` or a restart (`start`, `resume`) moves the serial on, and so does a terminal node. A node built without a serial gets `ContinueNode.unknownNodeSerial` (`-1`), which never matches.
+- Registration is done by the add-on package, typically automatically through Flutter's `dartPluginClass` hook. `ping_device_profile` is the first consumer and the working example.
+
 ## Dart public API
 
 The generated Pigeon code (`lib/src/messages.g.dart`) is intentionally low-level — flat messages, no sealed types. `ping_journey.dart` and the rest of `lib/src/` wrap it in the API the sample app actually uses:
 
-- `journey_node.dart` — `sealed class JourneyNode`: `ContinueNode(journeyId, callbacks, header?, description?, stage?)`, `SuccessNode`, `ErrorNode(message, status?)`, `FailureNode(cause)`.
+- `journey_node.dart` — `sealed class JourneyNode`: `ContinueNode(journeyId, callbacks, nodeSerial?, header?, description?, stage?)`, `SuccessNode`, `ErrorNode(message, status?)`, `FailureNode(cause)`.
 - `callback/*.dart` — `sealed class Callback` and one subclass per supported callback type (`NameCallback`, `PasswordCallback`, `ChoiceCallback`, `KbaCreateCallback`, `TermsAndConditionsCallback`, ..., plus the flow-control callbacks below), each exposing a mutable field the UI sets and a `toValue()` that produces a `CallbackValueMessage` (`null` for callbacks that contribute no value, like `TextOutputCallback`).
 - `journey_client.dart` — `JourneyClient`: `.configure(JourneyConfig)`, `.start(name, {forceAuth, noSession})`, `.next(ContinueNode)`, `.resume(uri)`, `.user()`, `.signOff()`, `.dispose()`. This is the type the sample app's repository layer depends on.
 - `node_mapper.dart` — `NodeMessage` → sealed `JourneyNode` via a switch expression on `NodeType` (exhaustiveness checked by `dart analyze`), re-inflating each `CallbackMessage` into its typed `Callback` subclass.

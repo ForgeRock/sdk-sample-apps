@@ -21,6 +21,7 @@ class _FakeHostApi extends PingJourneyHostApi {
   NodeMessage? startResult;
 
   String? lastNextJourneyId;
+  int? lastNextSerial;
   List<CallbackValueMessage?>? lastNextValues;
   NodeMessage? nextResult;
 
@@ -70,10 +71,12 @@ class _FakeHostApi extends PingJourneyHostApi {
   @override
   Future<NodeMessage> next(
     String journeyId,
+    int nodeSerial,
     List<CallbackValueMessage?> values,
   ) async {
     if (errorToThrow != null) throw errorToThrow!;
     lastNextJourneyId = journeyId;
+    lastNextSerial = nodeSerial;
     lastNextValues = values;
     return nextResult ?? NodeMessage(type: NodeType.successNode);
   }
@@ -275,6 +278,82 @@ void main() {
         final values = hostApi.lastNextValues!;
         expect(values, hasLength(1));
         expect(values.single!.value, 'jdoe');
+      },
+    );
+
+    test('sends the serial of the node being submitted', () async {
+      final client = await configureClient();
+      hostApi.nextResult = NodeMessage(type: NodeType.successNode);
+      final node = ContinueNode(
+        journeyId: 'journey-1',
+        nodeSerial: 5,
+        callbacks: [NameCallback(type: 'NameCallback', index: 0, name: 'jdoe')],
+      );
+
+      await client.next(node);
+
+      expect(hostApi.lastNextSerial, 5);
+    });
+
+    test(
+      'the node a submit returns supplies the serial for the next submit',
+      () async {
+        final client = await configureClient();
+        hostApi.nextResult = NodeMessage(type: NodeType.continueNode)
+          ..nodeSerial = 6
+          ..callbacks = [
+            CallbackMessage(type: 'NameCallback', index: 0)..value = '',
+          ];
+        final first = ContinueNode(
+          journeyId: 'journey-1',
+          nodeSerial: 5,
+          callbacks: [
+            NameCallback(type: 'NameCallback', index: 0, name: 'jdoe'),
+          ],
+        );
+
+        final second = await client.next(first) as ContinueNode;
+        expect(second.nodeSerial, 6);
+        hostApi.nextResult = NodeMessage(type: NodeType.successNode);
+        await client.next(second);
+
+        // Each submit names the node it was collected for, so native can tell a stale one.
+        expect(hostApi.lastNextSerial, 6);
+      },
+    );
+
+    test(
+      'a node the Journey has already moved on from is rejected with a typed state error',
+      () async {
+        final client = await configureClient();
+        // What native answers when the same node is submitted a second time (a double tap).
+        hostApi.errorToThrow = PlatformException(
+          code: 'JOURNEY_NEXT_ERROR',
+          message:
+              'The node is no longer active: the Journey has moved on since it was handed out',
+          details: 'state',
+        );
+        final node = ContinueNode(
+          journeyId: 'journey-1',
+          nodeSerial: 5,
+          callbacks: [
+            NameCallback(type: 'NameCallback', index: 0, name: 'jdoe'),
+          ],
+        );
+
+        await expectLater(
+          () => client.next(node),
+          throwsA(
+            isA<PingException>()
+                .having((e) => e.code, 'code', 'JOURNEY_NEXT_ERROR')
+                .having((e) => e.type, 'type', 'state')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('no longer active'),
+                ),
+          ),
+        );
       },
     );
 
