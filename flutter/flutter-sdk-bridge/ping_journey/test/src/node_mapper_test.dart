@@ -12,15 +12,16 @@ import 'package:ping_journey/src/node_mapper.dart';
 const _journeyId = 'journey-1';
 
 Callback _mapCallback(CallbackMessage message) =>
-    NodeMapper.mapCallback(message, journeyId: _journeyId);
+    NodeMapper.mapCallback(message, journeyId: _journeyId, nodeSerial: 1);
 
 void main() {
   group('NodeMapper.map', () {
     test(
-      'maps NodeType.continueNode to ContinueNode, carrying journeyId + page metadata',
+      'maps NodeType.continueNode to ContinueNode, carrying journeyId, node serial + page metadata',
       () {
         final message = NodeMessage(
           type: NodeType.continueNode,
+          nodeSerial: 5,
           header: 'Sign On',
           pageDescription: 'Enter your credentials',
           stage: 'Login',
@@ -39,6 +40,7 @@ void main() {
         expect(node, isA<ContinueNode>());
         final continueNode = node as ContinueNode;
         expect(continueNode.journeyId, 'journey-1');
+        expect(continueNode.nodeSerial, 5);
         expect(continueNode.header, 'Sign On');
         expect(continueNode.description, 'Enter your credentials');
         expect(continueNode.stage, 'Login');

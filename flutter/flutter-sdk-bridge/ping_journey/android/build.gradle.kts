@@ -96,4 +96,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.mockito:mockito-core:5.14.2")
+    // Suspend-function stubbing (`ContinueNode.next`): mockito-core alone can't align matchers
+    // across the compiled (Continuation) signature. Same version as `ping_device_profile`.
+    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
 }

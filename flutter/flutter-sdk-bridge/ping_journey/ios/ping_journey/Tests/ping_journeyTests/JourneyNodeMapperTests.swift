@@ -94,6 +94,20 @@ final class JourneyNodeMapperTests: XCTestCase {
         XCTAssertEqual(result.callbacks?.count, 1)
     }
 
+    func testMapContinueNodeCarriesTheNodeSerialItIsGivenAndNoneWhenItIsNot() {
+        let node = makeContinueNode(input: [:], actions: [])
+
+        XCTAssertEqual(JourneyNodeMapper.map(node, nodeSerial: 7).nodeSerial, 7)
+        XCTAssertNil(JourneyNodeMapper.map(node).nodeSerial)
+    }
+
+    func testMapPutsNoNodeSerialOnANodeThatIsNotAContinueNode() {
+        // Only a ContinueNode holds callbacks an add-on can address, so only it needs a serial.
+        let result = JourneyNodeMapper.map(SuccessNode(session: EmptySession()), nodeSerial: 7)
+
+        XCTAssertNil(result.nodeSerial)
+    }
+
     func testMapContinueNodeWithNoPageMetadataDefaultsToEmptyStrings() {
         let node = makeContinueNode(input: [:], actions: [])
 

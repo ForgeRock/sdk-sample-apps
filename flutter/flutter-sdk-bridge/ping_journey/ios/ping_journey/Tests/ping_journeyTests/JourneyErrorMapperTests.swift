@@ -8,6 +8,7 @@
 import XCTest
 import PingJourney
 import PingOidc
+import ping_core
 @testable import ping_journey
 
 /// Unit tests for `JourneyErrorMapper`'s classification logic (`from(_:_:Error)` and
@@ -43,6 +44,15 @@ final class JourneyErrorMapperTests: XCTestCase {
         let result = JourneyErrorMapper.from(code, error)
 
         XCTAssertEqual(result.details as? String, "state")
+    }
+
+    func testFromClassifiesAStaleNodeAsState() {
+        // A second submit of a node the Journey already advanced past, as `next()` reports it.
+        let result = JourneyErrorMapper.from(code, ActiveNodeError.staleNode)
+
+        XCTAssertEqual(result.code, code)
+        XCTAssertEqual(result.details as? String, "state")
+        XCTAssertTrue(result.message?.contains("no longer active") == true)
     }
 
     func testFromClassifiesUnsupportedAsUnsupported() {

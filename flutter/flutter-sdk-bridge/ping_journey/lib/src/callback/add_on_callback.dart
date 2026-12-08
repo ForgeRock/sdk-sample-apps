@@ -20,9 +20,10 @@ part of 'callback.dart';
 /// `input(...)`). `JourneyClient.next` then just advances the flow and the native SDK submits that
 /// value. Override [toValue] only if an add-on has to send a value from Dart.
 abstract base class AddOnCallback extends Callback {
-  /// Creates an add-on callback from its wire [message] and the [journeyId] of the node it
-  /// belongs to — the id an add-on passes back to native to reach this same live callback.
-  AddOnCallback(CallbackMessage message, this.journeyId)
+  /// Creates an add-on callback from its wire [message], the [journeyId] of the Journey it belongs
+  /// to, and the [nodeSerial] of the node it came from — what an add-on passes back to native to
+  /// reach this same live callback, and only this node's.
+  AddOnCallback(CallbackMessage message, this.journeyId, this.nodeSerial)
     : raw = Map<String, Object?>.unmodifiable(
         JsonCodec.decodeObject(message.raw ?? const <String?, Object?>{}),
       ),
@@ -32,6 +33,12 @@ abstract base class AddOnCallback extends Callback {
   /// APIs use it to address this live callback on a follow-up native call (device profile's
   /// `collect`, device binding, FIDO).
   final String journeyId;
+
+  /// Which native node this callback came from ([ContinueNode.nodeSerial]). Add-on APIs send it
+  /// with [journeyId] and [index], so the call can only act on this node: once the Journey has
+  /// moved on (a `next()` or a restart), native rejects it with a `state` error instead of applying
+  /// it to a later node that holds a callback of the same type at the same index.
+  final int nodeSerial;
 
   /// The native callback's full JSON as sent by the server, with nested maps and lists normalized
   /// to plain `Map<String, Object?>` / `List<Object?>`. This is where an add-on reads the fields

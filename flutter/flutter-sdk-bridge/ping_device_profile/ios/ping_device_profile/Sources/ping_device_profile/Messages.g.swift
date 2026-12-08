@@ -108,8 +108,12 @@ class MessagesPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol PingDeviceProfileHostApi {
   /// Runs the native device profile collection on the `DeviceProfileCallback` at
-  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the current node of the Journey
-  /// [journeyId], and returns the collected profile.
+  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the node of the Journey
+  /// [journeyId] that carries [nodeSerial], and returns the collected profile.
+  ///
+  /// [nodeSerial] names the exact node the Dart callback came from. If the Journey has since moved
+  /// on (a `next()` or a restart), the call is rejected with a `state` error rather than being
+  /// applied to whichever node is current now.
   ///
   /// The native SDK also stores the profile on the callback itself, so after this completes the
   /// app only has to submit the node with `JourneyClient.next`.
@@ -117,7 +121,7 @@ protocol PingDeviceProfileHostApi {
   /// The profile is the native SDK's own JSON (device identifier, metadata, location); its shape
   /// differs by platform and by which collectors ran, so it is returned as a plain map. It can
   /// contain a device identifier and location, so it must never be logged.
-  func collect(journeyId: String, callbackIndex: Int64, completion: @escaping (Result<[String?: Any?], Error>) -> Void)
+  func collect(journeyId: String, nodeSerial: Int64, callbackIndex: Int64, completion: @escaping (Result<[String?: Any?], Error>) -> Void)
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -127,8 +131,12 @@ class PingDeviceProfileHostApiSetup {
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: PingDeviceProfileHostApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
     /// Runs the native device profile collection on the `DeviceProfileCallback` at
-    /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the current node of the Journey
-    /// [journeyId], and returns the collected profile.
+    /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the node of the Journey
+    /// [journeyId] that carries [nodeSerial], and returns the collected profile.
+    ///
+    /// [nodeSerial] names the exact node the Dart callback came from. If the Journey has since moved
+    /// on (a `next()` or a restart), the call is rejected with a `state` error rather than being
+    /// applied to whichever node is current now.
     ///
     /// The native SDK also stores the profile on the callback itself, so after this completes the
     /// app only has to submit the node with `JourneyClient.next`.
@@ -141,8 +149,9 @@ class PingDeviceProfileHostApiSetup {
       collectChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let journeyIdArg = args[0] as! String
-        let callbackIndexArg = args[1] as! Int64
-        api.collect(journeyId: journeyIdArg, callbackIndex: callbackIndexArg) { result in
+        let nodeSerialArg = args[1] as! Int64
+        let callbackIndexArg = args[2] as! Int64
+        api.collect(journeyId: journeyIdArg, nodeSerial: nodeSerialArg, callbackIndex: callbackIndexArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))

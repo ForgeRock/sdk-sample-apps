@@ -18,6 +18,7 @@ import com.pingidentity.orchestrate.EmptySession
 import com.pingidentity.orchestrate.SuccessNode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -45,6 +46,9 @@ import kotlin.test.assertTrue
  * [ActiveNodeState.clear] and [ActiveNodeState.startWith] all exclude each other, and that
  * entering the lock again from inside it throws instead of deadlocking.
  */
+/** The serial Dart sends for a node it built without one; native never assigns it. */
+private const val ContinueNodeUnknownSerial = -1L
+
 class ActiveNodeStateTest {
 
     private fun <T : Callback> T.withType(type: String): T {
@@ -65,9 +69,9 @@ class ActiveNodeStateTest {
         val secondName = NameCallback().withType("NameCallback")
         val state = ActiveNodeState().apply { set(mockNode(firstName, password, secondName)) }
 
-        val first = state.withItem("NameCallback", 0) { it }
-        val second = state.withItem("NameCallback", 1) { it }
-        val pw = state.withItem("PasswordCallback", 0) { it }
+        val first = state.withItem(state.serial, "NameCallback", 0) { it }
+        val second = state.withItem(state.serial, "NameCallback", 1) { it }
+        val pw = state.withItem(state.serial, "PasswordCallback", 0) { it }
 
         assertSame(firstName, first)
         assertSame(secondName, second)
@@ -80,7 +84,7 @@ class ActiveNodeStateTest {
             set(mockNode(NameCallback().withType("NameCallback")))
         }
 
-        assertEquals("done", state.withItem("NameCallback", 0) { "done" })
+        assertEquals("done", state.withItem(state.serial, "NameCallback", 0) { "done" })
     }
 
     @Test
@@ -88,7 +92,7 @@ class ActiveNodeStateTest {
         val state = ActiveNodeState()
 
         assertFailsWith<IllegalStateException> {
-            runBlocking { state.withItem("NameCallback", 0) { it } }
+            runBlocking { state.withItem(state.serial, "NameCallback", 0) { it } }
         }
     }
 
@@ -99,11 +103,141 @@ class ActiveNodeStateTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            runBlocking { state.withItem("PasswordCallback", 0) { it } }
+            runBlocking { state.withItem(state.serial, "PasswordCallback", 0) { it } }
         }
         assertFailsWith<IllegalArgumentException> {
-            runBlocking { state.withItem("NameCallback", 1) { it } }
+            runBlocking { state.withItem(state.serial, "NameCallback", 1) { it } }
         }
+    }
+
+    @Test
+    fun `serial starts at zero and every set assigns a new, increasing one`() {
+        val state = ActiveNodeState()
+        assertEquals(0L, state.serial)
+
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val first = state.serial
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val second = state.serial
+        // A terminal node caches nothing but still moves the serial on, so a callback from the node
+        // before it can't match whatever comes next.
+        state.set(SuccessNode(session = EmptySession))
+        val third = state.serial
+
+        assertEquals(1L, first)
+        assertTrue(second > first)
+        assertTrue(third > second)
+    }
+
+    @Test
+    fun `requireSerial accepts the current serial and rejects any other`() {
+        val state = ActiveNodeState()
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val first = state.serial
+        state.requireSerial(first) // does not throw
+
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+
+        val stale = assertFailsWith<IllegalStateException> { state.requireSerial(first) }
+        assertTrue(stale.message!!.contains("no longer active"))
+        state.requireSerial(state.serial)
+        assertFailsWith<IllegalStateException> { state.requireSerial(state.serial + 1) }
+        assertFailsWith<IllegalStateException> { state.requireSerial(ContinueNodeUnknownSerial) }
+    }
+
+    @Test
+    fun `withItem rejects a serial that is no longer current`() = runBlocking<Unit> {
+        val state = ActiveNodeState()
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val staleSerial = state.serial
+        // The Journey moves on: a later node holds a callback of the same type at the same index.
+        val later = NameCallback().withType("NameCallback")
+        state.set(mockNode(later))
+
+        val error = assertFailsWith<IllegalStateException> {
+            state.withItem(staleSerial, "NameCallback", 0) { it }
+        }
+
+        assertTrue(error.message!!.contains("no longer active"))
+        // The current node is still reachable with its own serial.
+        assertSame(later, state.withItem(state.serial, "NameCallback", 0) { it })
+    }
+
+    @Test
+    fun `a stale serial is reported as state even when the item would not be found`() = runBlocking<Unit> {
+        val state = ActiveNodeState()
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val staleSerial = state.serial
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+
+        // Not IllegalArgumentException: which node the caller means is checked before the item.
+        assertFailsWith<IllegalStateException> {
+            state.withItem(staleSerial, "PasswordCallback", 3) { it }
+        }
+    }
+
+    @Test
+    fun `startWith moves the serial on, so callbacks from before a restart are rejected`() =
+        runBlocking<Unit> {
+            val state = ActiveNodeState()
+            state.set(mockNode(NameCallback().withType("NameCallback")))
+            val beforeRestart = state.serial
+
+            state.startWith { mockNode(NameCallback().withType("NameCallback")) }
+
+            assertTrue(state.serial > beforeRestart)
+            assertFailsWith<IllegalStateException> {
+                state.withItem(beforeRestart, "NameCallback", 0) { it }
+            }
+        }
+
+    @Test
+    fun `startWith hands back the node together with the serial it was cached under`() =
+        runBlocking<Unit> {
+            val state = ActiveNodeState()
+            val started = mockNode(NameCallback().withType("NameCallback"))
+
+            val pair = state.startWith(start = { started }, mapped = { node, serial -> node to serial })
+
+            assertSame(started, pair.first)
+            assertEquals(state.serial, pair.second)
+            assertSame(started, state.withItem(pair.second, "NameCallback", 0) { state.current })
+        }
+
+    @Test
+    fun `a call queued behind next() is judged against the node next() produced`() = runBlocking<Unit> {
+        // The add-on call arrives while a next() is in flight. The call's serial was valid when it
+        // was made, but by the time it gets the lock the node has moved on, so it must be rejected
+        // rather than run on the new node. This is the race a Dart-side check can't close.
+        val state = ActiveNodeState()
+        state.set(mockNode(NameCallback().withType("NameCallback")))
+        val serialOfCaller = state.serial
+        val nextHoldsLock = CompletableDeferred<Unit>()
+        val finishNext = CompletableDeferred<Unit>()
+
+        val next = launch {
+            state.withLock {
+                nextHoldsLock.complete(Unit)
+                finishNext.await()
+                state.set(mockNode(NameCallback().withType("NameCallback")))
+            }
+        }
+        nextHoldsLock.await()
+        var ranOnAnyNode = false
+        val queued = async {
+            runCatching {
+                state.withItem(serialOfCaller, "NameCallback", 0) { ranOnAnyNode = true }
+            }
+        }
+
+        delay(50)
+        assertTrue(!queued.isCompleted, "the call waits for the lock next() holds")
+        finishNext.complete(Unit)
+        next.join()
+
+        val outcome = withTimeout(2_000) { queued.await() }
+        assertTrue(outcome.exceptionOrNull() is IllegalStateException)
+        assertTrue(!ranOnAnyNode, "the block must not run on the node next() produced")
     }
 
     @Test
@@ -116,11 +250,11 @@ class ActiveNodeStateTest {
             }
             val state = ActiveNodeState().apply { set(mockNode(typeless, name)) }
 
-            assertSame(name, state.withItem("NameCallback", 0) { it })
+            assertSame(name, state.withItem(state.serial, "NameCallback", 0) { it })
             // The typeless callback matches no type, so an index past the typed ones is still
             // reported as a bad type/index pair, not as an IllegalStateException.
             assertFailsWith<IllegalArgumentException> {
-                state.withItem("PasswordCallback", 0) { it }
+                state.withItem(state.serial, "PasswordCallback", 0) { it }
             }
         }
 
@@ -133,7 +267,7 @@ class ActiveNodeStateTest {
         state.set(mockNode(oldCallback))
         state.set(mockNode(newCallback))
 
-        assertSame(newCallback, state.withItem("NameCallback", 0) { it })
+        assertSame(newCallback, state.withItem(state.serial, "NameCallback", 0) { it })
     }
 
     @Test
@@ -155,7 +289,7 @@ class ActiveNodeStateTest {
         verify(node).close()
         assertNull(state.current)
         assertFailsWith<IllegalStateException> {
-            state.withItem("NameCallback", 0) { it }
+            state.withItem(state.serial, "NameCallback", 0) { it }
         }
         Unit
     }
@@ -169,7 +303,7 @@ class ActiveNodeStateTest {
         val release = CompletableDeferred<Unit>()
 
         val holder = launch {
-            state.withItem("NameCallback", 0) {
+            state.withItem(state.serial, "NameCallback", 0) {
                 order += "item-start"
                 entered.complete(Unit)
                 release.await()
@@ -280,7 +414,7 @@ class ActiveNodeStateTest {
         val release = CompletableDeferred<Unit>()
 
         val holder = launch {
-            state.withItem("NameCallback", 0) { item ->
+            state.withItem(state.serial, "NameCallback", 0) { item ->
                 order += "item-start"
                 entered.complete(Unit)
                 release.await()
@@ -317,7 +451,7 @@ class ActiveNodeStateTest {
         val release = CompletableDeferred<Unit>()
 
         val holder = launch {
-            state.withItem("NameCallback", 0) {
+            state.withItem(state.serial, "NameCallback", 0) {
                 order += "item-start"
                 entered.complete(Unit)
                 release.await()
@@ -351,18 +485,18 @@ class ActiveNodeStateTest {
 
         val error = assertFailsWith<IllegalStateException> {
             withTimeout(2_000) {
-                state.withItem("NameCallback", 0) { reenter(state) }
+                state.withItem(state.serial, "NameCallback", 0) { reenter(state) }
             }
         }
 
         assertTrue(error.message.orEmpty().contains("not reentrant"), "unexpected: ${error.message}")
         // The rejected call must not have wedged the lock.
-        assertEquals("ok", state.withItem("NameCallback", 0) { "ok" })
+        assertEquals("ok", state.withItem(state.serial, "NameCallback", 0) { "ok" })
     }
 
     @Test
     fun `withItem inside withItem throws instead of deadlocking`() = assertReentryRejected {
-        it.withItem("NameCallback", 0) { }
+        it.withItem(it.serial, "NameCallback", 0) { }
     }
 
     @Test
@@ -387,7 +521,7 @@ class ActiveNodeStateTest {
         }
 
         val error = assertFailsWith<IllegalStateException> {
-            withTimeout(2_000) { state.withLock { state.withItem("NameCallback", 0) { } } }
+            withTimeout(2_000) { state.withLock { state.withItem(state.serial, "NameCallback", 0) { } } }
         }
 
         assertTrue(error.message.orEmpty().contains("not reentrant"), "unexpected: ${error.message}")
@@ -399,7 +533,7 @@ class ActiveNodeStateTest {
         val b = ActiveNodeState().apply { set(mockNode(PasswordCallback().withType("PasswordCallback"))) }
 
         val result = withTimeout(2_000) {
-            a.withItem("NameCallback", 0) { b.withItem("PasswordCallback", 0) { "both" } }
+            a.withItem(a.serial, "NameCallback", 0) { b.withItem(b.serial, "PasswordCallback", 0) { "both" } }
         }
 
         assertEquals("both", result)
@@ -412,8 +546,8 @@ class ActiveNodeStateTest {
 
         val error = assertFailsWith<IllegalStateException> {
             withTimeout(2_000) {
-                a.withItem("NameCallback", 0) {
-                    b.withItem("PasswordCallback", 0) { a.withItem("NameCallback", 0) { } }
+                a.withItem(a.serial, "NameCallback", 0) {
+                    b.withItem(b.serial, "PasswordCallback", 0) { a.withItem(a.serial, "NameCallback", 0) { } }
                 }
             }
         }

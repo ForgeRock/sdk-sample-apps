@@ -42,13 +42,15 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
             do {
                 // On the same serializer as next() and an add-on's withItem, so a restart can't
                 // swap the node while either is still using the previous one.
-                let node = try await handle.activeNode.startWith {
+                let message = try await handle.activeNode.startWith({
                     await handle.journey.start(name) { startOptions in
                         startOptions.forceAuth = options.forceAuth
                         startOptions.noSession = options.noSession
                     }
-                }
-                completion(.success(JourneyNodeMapper.map(node)))
+                }, mapped: { node, serial in
+                    JourneyNodeMapper.map(node, nodeSerial: serial)
+                })
+                completion(.success(message))
             } catch {
                 completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.start, error)))
             }
@@ -57,6 +59,7 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
 
     func next(
         journeyId: String,
+        nodeSerial: Int64,
         values: [CallbackValueMessage?],
         completion: @escaping (Result<NodeMessage, Error>) -> Void
     ) {
@@ -74,10 +77,16 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
                             "No active ContinueNode found for journeyId=\(journeyId)"
                         )
                     }
+                    // The values were collected for the node carrying `nodeSerial`. If an earlier
+                    // submit of that node already advanced the Journey (a double tap), they must
+                    // not be applied to the node that is current now, nor advance it again. The
+                    // check is on the serializer, so it also catches a submit queued behind another.
+                    try handle.activeNode.requireSerial(nodeSerial)
                     try JourneyCallbackValueApplier.apply(currentNode, values: submitted)
                     let nextNode = await currentNode.next()
                     handle.activeNode.set(nextNode)
-                    return JourneyNodeMapper.map(nextNode)
+                    // Read on the serializer, right after set(), so it is the serial of this node.
+                    return JourneyNodeMapper.map(nextNode, nodeSerial: handle.activeNode.serial)
                 }
                 completion(.success(message))
             } catch {
@@ -101,7 +110,7 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
                 // as next() and an add-on's withItem, and the node it replaces is closed once the
                 // new one is cached. A rejected resume throws inside the block, so the previously
                 // cached node, if any, is left untouched.
-                let node = try await handle.activeNode.startWith {
+                let message = try await handle.activeNode.startWith({
                     let resumed = await handle.journey.resume(url)
                     switch resumed {
                     // A rejected resume (stale/used link) is a failed operation, not a node to
@@ -116,8 +125,10 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
                     default:
                         return resumed
                     }
-                }
-                completion(.success(JourneyNodeMapper.map(node)))
+                }, mapped: { node, serial in
+                    JourneyNodeMapper.map(node, nodeSerial: serial)
+                })
+                completion(.success(message))
             } catch {
                 completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.resume, error)))
             }

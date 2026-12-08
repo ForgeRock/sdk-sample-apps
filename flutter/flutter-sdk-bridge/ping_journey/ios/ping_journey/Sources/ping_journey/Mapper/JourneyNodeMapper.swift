@@ -16,7 +16,9 @@ import PingOrchestrate
 /// (this SDK's `JourneyPlugin` `ContinueNode` extension properties) rather than as an opaque
 /// passthrough blob.
 enum JourneyNodeMapper {
-    static func map(_ node: Node) -> NodeMessage {
+    /// `nodeSerial` is the serial `ActiveNodeState` assigned when it cached `node`; it goes on the
+    /// wire for a `ContinueNode` only, so Dart can say which node a callback came from.
+    static func map(_ node: Node, nodeSerial: Int64? = nil) -> NodeMessage {
         switch node {
         case let continueNode as ContinueNode:
             do {
@@ -25,7 +27,8 @@ enum JourneyNodeMapper {
                     header: continueNode.pageHeader,
                     pageDescription: continueNode.pageDescription,
                     stage: continueNode.stage,
-                    callbacks: try mapCallbacks(continueNode)
+                    callbacks: try mapCallbacks(continueNode),
+                    nodeSerial: nodeSerial
                 )
             } catch {
                 // A callback with no `"type"` can't be addressed on the wire. Report it as a

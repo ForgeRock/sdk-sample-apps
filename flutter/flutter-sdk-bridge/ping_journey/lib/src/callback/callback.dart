@@ -33,17 +33,18 @@ part 'boolean_attribute_input_callback.dart';
 sealed class Callback {
   const Callback({required this.type, required this.index, this.prompt});
 
-  static final Map<String, AddOnCallback Function(CallbackMessage, String)>
+  static final Map<String, AddOnCallback Function(CallbackMessage, String, int)>
   _addOns =
-      <String, AddOnCallback Function(CallbackMessage, String)>{};
+      <String, AddOnCallback Function(CallbackMessage, String, int)>{};
 
   /// Registers the Dart type for an add-on package's callback [type] — the server-registered
   /// `"type"` string that arrives as [CallbackMessage.type]. Called once by the add-on Dart
   /// package, before the first node containing that callback is mapped; a later registration for
   /// the same [type] replaces the earlier one.
   ///
-  /// The factory receives the [journeyId] of the node being mapped, so the built callback can
-  /// address its live native counterpart on a follow-up native call.
+  /// The factory receives the [journeyId] and the [ContinueNode.nodeSerial] of the node being
+  /// mapped, so the built callback can address its live native counterpart on a follow-up native
+  /// call — and only that node's: native rejects the call if the Journey has moved on since.
   ///
   /// Until it is registered, an unknown callback is rendered as a placeholder [TextOutputCallback].
   /// If [create] throws, the error propagates out of the mapping rather than being hidden behind
@@ -52,7 +53,12 @@ sealed class Callback {
   /// Throws an [ArgumentError] for a [type] this package already maps.
   static void registerAddOn(
     String type,
-    AddOnCallback Function(CallbackMessage message, String journeyId) create,
+    AddOnCallback Function(
+      CallbackMessage message,
+      String journeyId,
+      int nodeSerial,
+    )
+    create,
   ) {
     if (CallbackType.all.contains(type)) {
       throw ArgumentError.value(type, 'type', 'is a core callback type');
@@ -62,8 +68,11 @@ sealed class Callback {
 
   /// The add-on callback registered for [message]'s type, or `null` if there is none. Used by
   /// `NodeMapper`; app code reads callbacks from a `ContinueNode` instead.
-  static AddOnCallback? tryFromAddOn(CallbackMessage message, String journeyId) =>
-      _addOns[message.type]?.call(message, journeyId);
+  static AddOnCallback? tryFromAddOn(
+    CallbackMessage message,
+    String journeyId,
+    int nodeSerial,
+  ) => _addOns[message.type]?.call(message, journeyId, nodeSerial);
 
   /// The native callback class name (e.g. `"NameCallback"`), matched by `node_mapper.dart` when
   /// re-inflating; not a Dart type discriminator by itself.

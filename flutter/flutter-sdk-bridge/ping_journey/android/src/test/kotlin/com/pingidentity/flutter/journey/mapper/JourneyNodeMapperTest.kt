@@ -150,6 +150,20 @@ class JourneyNodeMapperTest {
     }
 
     @Test
+    fun `map ContinueNode carries the node serial it is given, and none when it is not given one`() {
+        val node = mockContinueNode(input = buildJsonObject {}, actions = emptyList())
+
+        assertEquals(7L, JourneyNodeMapper.map(node, nodeSerial = 7).nodeSerial)
+        assertNull(JourneyNodeMapper.map(node).nodeSerial)
+    }
+
+    @Test
+    fun `map puts no node serial on a node that is not a ContinueNode`() {
+        // Only a ContinueNode holds callbacks an add-on can address, so only it needs a serial.
+        assertNull(JourneyNodeMapper.map(SuccessNode(session = FakeSession("token")), nodeSerial = 7).nodeSerial)
+    }
+
+    @Test
     fun `map ContinueNode with no page metadata defaults to empty strings`() {
         val node = mockContinueNode(input = buildJsonObject {}, actions = emptyList())
 

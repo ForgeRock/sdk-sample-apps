@@ -48,6 +48,7 @@ class DeviceProfileHostApiImplTest {
     private fun registerAccessReturning(item: Any?): String {
         val access = object : ActiveNodeAccess {
             override suspend fun <T> withItem(
+                nodeSerial: Long,
                 type: String,
                 index: Int,
                 block: suspend (item: Any) -> T,
@@ -65,9 +66,10 @@ class DeviceProfileHostApiImplTest {
     private suspend fun awaitCollect(
         journeyId: String,
         callbackIndex: Long = 0,
+        nodeSerial: Long = 1,
     ): Result<Map<String?, Any?>> {
         val deferred = CompletableDeferred<Result<Map<String?, Any?>>>()
-        impl.collect(journeyId, callbackIndex) { deferred.complete(it) }
+        impl.collect(journeyId, nodeSerial, callbackIndex) { deferred.complete(it) }
         return deferred.await()
     }
 
@@ -106,16 +108,19 @@ class DeviceProfileHostApiImplTest {
 
     @Test
     fun `collect addresses the DeviceProfileCallback by type and index`() = runBlocking {
+        var requestedSerial: Long? = null
         var requestedType: String? = null
         var requestedIndex: Int? = null
         val callback = mockProfileCallback("""{"identifier":"x"}""")
         val access = object : ActiveNodeAccess {
             @Suppress("UNCHECKED_CAST")
             override suspend fun <T> withItem(
+                nodeSerial: Long,
                 type: String,
                 index: Int,
                 block: suspend (item: Any) -> T,
             ): T {
+                requestedSerial = nodeSerial
                 requestedType = type
                 requestedIndex = index
                 return block(callback)
@@ -124,10 +129,26 @@ class DeviceProfileHostApiImplTest {
         val id = CoreRuntime.journeyRegistry.register(access)
         registeredIds += id
 
-        awaitCollect(id, callbackIndex = 2)
+        awaitCollect(id, callbackIndex = 2, nodeSerial = 9)
 
         assertEquals("DeviceProfileCallback", requestedType)
         assertEquals(2, requestedIndex)
+        assertEquals(9L, requestedSerial, "the node serial must reach withItem unchanged")
+    }
+
+    @Test
+    fun `collect surfaces a typed state error when the node is no longer active`() = runBlocking {
+        // What the Journey handle throws for a serial that isn't the active node's.
+        val journeyId = registerAccessReturning(
+            IllegalStateException("The callback belongs to a node that is no longer active")
+        )
+
+        val result = awaitCollect(journeyId, nodeSerial = 1)
+
+        val error = result.exceptionOrNull() as FlutterError
+        assertEquals(DeviceProfileErrorCodes.COLLECT, error.code)
+        assertEquals("state", error.details)
+        assertTrue(error.message.orEmpty().contains("no longer active"))
     }
 
     @Test

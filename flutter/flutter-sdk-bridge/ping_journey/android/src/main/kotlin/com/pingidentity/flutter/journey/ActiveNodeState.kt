@@ -31,6 +31,11 @@ import kotlin.coroutines.CoroutineContext
  * call made from the same coroutine (or one it launched), not a call made from an unrelated
  * coroutine, which simply waits its turn.
  *
+ * Every [set] also assigns the cached node a new [serial], which goes to Dart with the node. An
+ * add-on's callback hands it back to [withItem], which rejects a serial that is no longer current,
+ * so a callback from an earlier node can't act on a later one that happens to hold a callback of the
+ * same type at the same index.
+ *
  * Kept separate from [JourneyHandle] so it can be unit-tested without building a native `Journey`.
  */
 internal class ActiveNodeState {
@@ -39,12 +44,25 @@ internal class ActiveNodeState {
     @Volatile
     private var node: ContinueNode? = null
 
+    @Volatile
+    private var currentSerial: Long = 0
+
     /** The current node, or `null` if the Journey hasn't started or last returned a terminal node. */
     val current: ContinueNode?
         get() = node
 
     /**
-     * Caches [next] if it is a [ContinueNode]; any other node type leaves nothing cached.
+     * The serial of the most recently cached node: strictly increasing, starting at 1 for the first
+     * node, so `0` means nothing has been cached yet. Read it while holding the lock if it has to
+     * match [current].
+     */
+    val serial: Long
+        get() = currentSerial
+
+    /**
+     * Caches [next] if it is a [ContinueNode]; any other node type leaves nothing cached. Either
+     * way a new [serial] is assigned, so a caller still holding the previous node's serial is
+     * rejected by [withItem].
      *
      * Does not take the lock and does not close the node it replaces. After `next()` that is
      * already done (the native `Workflow.next` closes the node it advances from); a restart is
@@ -54,6 +72,7 @@ internal class ActiveNodeState {
      */
     fun set(next: Node) {
         node = next as? ContinueNode
+        currentSerial++
     }
 
     /**
@@ -80,13 +99,23 @@ internal class ActiveNodeState {
      *
      * If [start] throws, nothing is cached or closed and the previous node is left in place.
      */
-    suspend fun startWith(start: suspend () -> Node): Node =
+    suspend fun startWith(start: suspend () -> Node): Node = startWith(start) { started, _ -> started }
+
+    /**
+     * Like [startWith], but also runs [mapped] with the new node and the serial it was cached under,
+     * still holding the lock, and returns its result. That is how a caller gets a node and its
+     * serial as a consistent pair: reading [serial] after the call returns could see a later node's.
+     */
+    suspend fun <T> startWith(
+        start: suspend () -> Node,
+        mapped: (node: Node, serial: Long) -> T,
+    ): T =
         locked {
             val previous = node
             val started = start()
             set(started)
             if (previous != null && previous !== started) closeQuietly(previous)
-            started
+            mapped(started, currentSerial)
         }
 
     /** Closes [node], logging instead of throwing: a failed close must not fail the caller. */
@@ -103,15 +132,40 @@ internal class ActiveNodeState {
     suspend fun <T> withLock(block: suspend () -> T): T = locked(block)
 
     /**
-     * Runs [block] with the callback at [type] / [index] of the current node, holding the lock.
+     * Rejects a caller that means a node other than the current one: it passes only if [nodeSerial]
+     * is the [serial] of the node cached right now.
      *
-     * @throws IllegalStateException if there is no current node, or if called from inside a block
-     *   already holding this lock
+     * This is what stops a second submit of a node that has already been submitted, or a callback
+     * from an earlier node, from being applied to whichever node is current. Used by [withItem] and
+     * by `next()`. Call it while holding the lock, so the serial can't move between the check and
+     * the work it guards.
+     *
+     * @throws IllegalStateException if [nodeSerial] is not the current node's serial
+     */
+    fun requireSerial(nodeSerial: Long) {
+        check(nodeSerial == currentSerial) {
+            "The node is no longer active: the Journey has moved on since it was handed out"
+        }
+    }
+
+    /**
+     * Runs [block] with the callback at [type] / [index] of the node identified by [nodeSerial],
+     * holding the lock.
+     *
+     * @throws IllegalStateException if there is no current node, if [nodeSerial] is not the current
+     *   node's [serial] (the caller means a node that is no longer active), or if called from inside
+     *   a block already holding this lock
      * @throws IllegalArgumentException if the node has no callback at [type] / [index]
      */
-    suspend fun <T> withItem(type: String, index: Int, block: suspend (item: Any) -> T): T =
+    suspend fun <T> withItem(
+        nodeSerial: Long,
+        type: String,
+        index: Int,
+        block: suspend (item: Any) -> T,
+    ): T =
         locked {
             val current = node ?: throw IllegalStateException("No active ContinueNode")
+            requireSerial(nodeSerial)
             val callback =
                 JourneyCallbackLookup.find(current, type, index)
                     ?: throw IllegalArgumentException(

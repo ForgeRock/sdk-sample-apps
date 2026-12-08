@@ -23,12 +23,17 @@ import 'messages.g.dart';
 /// the callback, and the generic `JourneyClient.next` sends it. [collect] returns it only so the
 /// app can display or audit it.
 final class DeviceProfileCallback extends AddOnCallback {
-  /// Creates a device profile callback from its wire [message] and the node's [journeyId].
-  /// Called by `NodeMapper` once `PingDeviceProfile.registerWith` has registered this class.
+  /// Creates a device profile callback from its wire [message], the [journeyId] it belongs to and
+  /// the [nodeSerial] of the node it came from. Called by `NodeMapper` once
+  /// `PingDeviceProfile.registerWith` has registered this class.
   ///
   /// [hostApi] is for tests only; production callers get the default channel-backed API.
-  DeviceProfileCallback(super.message, super.journeyId, {PingDeviceProfileHostApi? hostApi})
-    : _hostApi = hostApi ?? PingDeviceProfileHostApi();
+  DeviceProfileCallback(
+    super.message,
+    super.journeyId,
+    super.nodeSerial, {
+    PingDeviceProfileHostApi? hostApi,
+  }) : _hostApi = hostApi ?? PingDeviceProfileHostApi();
 
   final PingDeviceProfileHostApi _hostApi;
 
@@ -61,15 +66,18 @@ final class DeviceProfileCallback extends AddOnCallback {
   /// The native SDK also stores the profile on the callback itself, so after this completes the
   /// app only has to submit the node with `JourneyClient.next`.
   ///
-  /// Throws a [PingException] (type `state`) when the Journey has no active node, (type
-  /// `argument`) when the node no longer holds this callback, or (type `unknown`) for a native
-  /// collection failure — including denied location access on iOS, whose error type the native SDK
-  /// keeps internal.
+  /// Throws a [PingException] (type `state`) when the Journey has no active node or has moved on
+  /// from the node this callback came from (after a `next()` or a restart — a stale callback is
+  /// rejected, never applied to a later node), (type `argument`) when the node no longer holds this
+  /// callback, or (type `unknown`) for a native collection failure — including denied location
+  /// access on iOS, whose error type the native SDK keeps internal.
   ///
   /// Denied location access on Android does **not** throw: the native SDK completes the
   /// collection and returns the profile without location.
   Future<Map<String, Object?>> collect() async {
-    final result = await _guard(() => _hostApi.collect(journeyId, index));
+    final result = await _guard(
+      () => _hostApi.collect(journeyId, nodeSerial, index),
+    );
     // Pigeon only re-types the top-level map; nested maps and lists arrive as
     // `Map<Object?, Object?>`, so normalize them the same way `AddOnCallback.raw` does.
     return JsonCodec.decodeObject(result);

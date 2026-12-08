@@ -27,10 +27,11 @@ internal class JourneyHandle(val journey: Journey, val hasOidc: Boolean) : Activ
     val activeNode = ActiveNodeState()
 
     override suspend fun <T> withItem(
+        nodeSerial: Long,
         type: String,
         index: Int,
         block: suspend (item: Any) -> T,
-    ): T = activeNode.withItem(type, index, block)
+    ): T = activeNode.withItem(nodeSerial, type, index, block)
 }
 
 /**

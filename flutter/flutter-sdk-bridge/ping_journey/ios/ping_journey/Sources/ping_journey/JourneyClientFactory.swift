@@ -30,11 +30,12 @@ final class JourneyHandle: ActiveNodeAccess, @unchecked Sendable {
     }
 
     func withItem<T: Sendable>(
+        nodeSerial: Int64,
         type: String,
         index: Int,
         _ body: @escaping @Sendable (_ item: Any) async throws -> T
     ) async throws -> T {
-        try await activeNode.withItem(type: type, index: index, body)
+        try await activeNode.withItem(nodeSerial: nodeSerial, type: type, index: index, body)
     }
 }
 

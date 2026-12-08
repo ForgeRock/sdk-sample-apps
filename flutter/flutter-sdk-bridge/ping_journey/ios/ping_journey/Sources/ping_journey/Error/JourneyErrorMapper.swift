@@ -8,6 +8,7 @@
 import Foundation
 import PingJourney
 import PingOidc
+import ping_core
 
 /// Classifies a native failure into a Pigeon `FlutterError` carrying a stable per-operation
 /// `code` plus a small `type` classification in `details`, surfaced to Dart as
@@ -30,7 +31,10 @@ enum JourneyErrorMapper {
         if let oidcError = error as? OidcError { return from(code, oidcError) }
         let type: String
         switch error {
-        case JourneyHostApiError.journeyNotFound, JourneyHostApiError.stateError:
+        // `staleNode`: a submit (or add-on call) for a node the Journey has already moved on from.
+        // Kotlin reports the same case as an IllegalStateException -> "state".
+        case JourneyHostApiError.journeyNotFound, JourneyHostApiError.stateError,
+             ActiveNodeError.staleNode:
             type = "state"
         case JourneyHostApiError.callbackApply, JourneyHostApiError.argument:
             type = "argument"

@@ -20,7 +20,7 @@ final next = await client.next(node);       // the profile rides natively on nex
 
 There is normally nothing to render: collection is automatic, so a UI shows a progress indicator while `collect` runs. The callback's server-sent display fields are available as `callback.metadata`, `callback.location` and `callback.message`.
 
-`collect()` returns the profile (`Map<String, Object?>`) for display or audit. The app does not send it back: the native SDK stores it on the callback itself (`input()`), and the generic `JourneyClient.next` submits it. After `next()`, the node is gone — collecting with the old callback throws `PingException` type `state`.
+`collect()` returns the profile (`Map<String, Object?>`) for display or audit. The app does not send it back: the native SDK stores it on the callback itself (`input()`), and the generic `JourneyClient.next` submits it. A callback belongs to the node it came from: once the Journey has moved on (a `next()` or a restart), collecting with the old callback throws `PingException` type `state`, even if the new node holds a `DeviceProfileCallback` at the same index — it is never applied to a later node.
 
 ## Registration
 
@@ -36,8 +36,8 @@ If the type is somehow not registered, a Device Profile node falls back to the p
 
 | `type` | When | Platform |
 |---|---|---|
-| `state` | Unknown journey id, or the journey has no active node (e.g. collecting after `next`) | both |
-| `argument` | The node no longer holds a `DeviceProfileCallback` at the requested index | both |
+| `state` | Unknown journey id, no active node, or the callback's node is no longer the active one (e.g. collecting after `next` or a restart) | both |
+| `argument` | The active node holds no `DeviceProfileCallback` at the requested index (a misuse: a callback from the active node always has one) | both |
 | `unknown` | Any native collection failure. On iOS this includes denied location access | both (see below) |
 
 **Denied location access behaves differently on each platform.** The difference is native, not bridge-made:

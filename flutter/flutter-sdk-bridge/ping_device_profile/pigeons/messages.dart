@@ -26,8 +26,12 @@ import 'package:pigeon/pigeon.dart';
 @HostApi()
 abstract class PingDeviceProfileHostApi {
   /// Runs the native device profile collection on the `DeviceProfileCallback` at
-  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the current node of the Journey
-  /// [journeyId], and returns the collected profile.
+  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the node of the Journey
+  /// [journeyId] that carries [nodeSerial], and returns the collected profile.
+  ///
+  /// [nodeSerial] names the exact node the Dart callback came from. If the Journey has since moved
+  /// on (a `next()` or a restart), the call is rejected with a `state` error rather than being
+  /// applied to whichever node is current now.
   ///
   /// The native SDK also stores the profile on the callback itself, so after this completes the
   /// app only has to submit the node with `JourneyClient.next`.
@@ -36,5 +40,5 @@ abstract class PingDeviceProfileHostApi {
   /// differs by platform and by which collectors ran, so it is returned as a plain map. It can
   /// contain a device identifier and location, so it must never be logged.
   @async
-  Map<String?, Object?> collect(String journeyId, int callbackIndex);
+  Map<String?, Object?> collect(String journeyId, int nodeSerial, int callbackIndex);
 }

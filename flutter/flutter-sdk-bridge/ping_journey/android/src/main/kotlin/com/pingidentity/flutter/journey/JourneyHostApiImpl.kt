@@ -58,14 +58,15 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                 val handle = resolveHandle(journeyId)
                 // Under the same lock as next() and an add-on's withItem, so a restart can't swap
                 // the node while either is still using the previous one.
-                val node =
-                    handle.activeNode.startWith {
+                handle.activeNode.startWith(
+                    start = {
                         handle.journey.start(name) {
                             forceAuth = options.forceAuth
                             noSession = options.noSession
                         }
-                    }
-                JourneyNodeMapper.map(node)
+                    },
+                    mapped = { node, serial -> JourneyNodeMapper.map(node, serial) },
+                )
             }
             callback(result.classifyError(JourneyErrorCodes.START))
         }
@@ -73,6 +74,7 @@ class JourneyHostApiImpl : PingJourneyHostApi {
 
     override fun next(
         journeyId: String,
+        nodeSerial: Long,
         values: List<CallbackValueMessage?>,
         callback: (Result<NodeMessage>) -> Unit
     ) {
@@ -87,10 +89,16 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                             ?: throw IllegalStateException(
                                 "No active ContinueNode found for journeyId=$journeyId"
                             )
+                    // The values were collected for the node carrying nodeSerial. If an earlier
+                    // submit of that node already advanced the Journey (a double tap), they must
+                    // not be applied to the node that is current now, nor advance it again. The
+                    // check is under the lock, so it also catches a submit queued behind another.
+                    handle.activeNode.requireSerial(nodeSerial)
                     JourneyCallbackValueApplier.apply(currentNode, values.filterNotNull())
                     val nextNode = currentNode.next()
                     handle.activeNode.set(nextNode)
-                    JourneyNodeMapper.map(nextNode)
+                    // Read under the lock, right after set(), so it is the serial of this node.
+                    JourneyNodeMapper.map(nextNode, handle.activeNode.serial)
                 }
             }
             callback(result.classifyError(JourneyErrorCodes.NEXT))
@@ -110,8 +118,8 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                 // next() and an add-on's withItem, and the node it replaces is closed once the new
                 // one is cached. A rejected resume throws inside the block, so the previously
                 // cached node, if any, is left untouched.
-                val node =
-                    handle.activeNode.startWith {
+                handle.activeNode.startWith(
+                    start = {
                         when (val resumed = handle.journey.resume(Uri.parse(uri.trim()))) {
                             // A rejected resume (stale/used link) is a failed operation, not a
                             // node to render — surfaced as a typed error.
@@ -126,8 +134,9 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                             is FailureNode -> throw resumed.cause
                             else -> resumed
                         }
-                    }
-                JourneyNodeMapper.map(node)
+                    },
+                    mapped = { node, serial -> JourneyNodeMapper.map(node, serial) },
+                )
             }
             callback(result.classifyError(JourneyErrorCodes.RESUME))
         }

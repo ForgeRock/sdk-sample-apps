@@ -72,8 +72,12 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
 interface PingDeviceProfileHostApi {
   /**
    * Runs the native device profile collection on the `DeviceProfileCallback` at
-   * [callbackIndex] (0-based among `DeviceProfileCallback`s) in the current node of the Journey
-   * [journeyId], and returns the collected profile.
+   * [callbackIndex] (0-based among `DeviceProfileCallback`s) in the node of the Journey
+   * [journeyId] that carries [nodeSerial], and returns the collected profile.
+   *
+   * [nodeSerial] names the exact node the Dart callback came from. If the Journey has since moved
+   * on (a `next()` or a restart), the call is rejected with a `state` error rather than being
+   * applied to whichever node is current now.
    *
    * The native SDK also stores the profile on the callback itself, so after this completes the
    * app only has to submit the node with `JourneyClient.next`.
@@ -82,7 +86,7 @@ interface PingDeviceProfileHostApi {
    * differs by platform and by which collectors ran, so it is returned as a plain map. It can
    * contain a device identifier and location, so it must never be logged.
    */
-  fun collect(journeyId: String, callbackIndex: Long, callback: (Result<Map<String?, Any?>>) -> Unit)
+  fun collect(journeyId: String, nodeSerial: Long, callbackIndex: Long, callback: (Result<Map<String?, Any?>>) -> Unit)
 
   companion object {
     /** The codec used by PingDeviceProfileHostApi. */
@@ -99,8 +103,9 @@ interface PingDeviceProfileHostApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val journeyIdArg = args[0] as String
-            val callbackIndexArg = args[1] as Long
-            api.collect(journeyIdArg, callbackIndexArg) { result: Result<Map<String?, Any?>> ->
+            val nodeSerialArg = args[1] as Long
+            val callbackIndexArg = args[2] as Long
+            api.collect(journeyIdArg, nodeSerialArg, callbackIndexArg) { result: Result<Map<String?, Any?>> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(MessagesPigeonUtils.wrapError(error))

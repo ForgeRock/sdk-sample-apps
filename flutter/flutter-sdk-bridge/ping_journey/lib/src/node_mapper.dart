@@ -17,10 +17,15 @@ class NodeMapper {
 
   /// Maps a [NodeMessage] to the matching [JourneyNode] subtype. [journeyId] is injected (it's
   /// not carried on the wire node itself) so [ContinueNode] can address a later `next()` call.
+  ///
+  /// A continue node's [NodeMessage.nodeSerial] is passed on to the node and to each of its
+  /// callbacks, so an add-on callback can say which node it came from. A message that carries none
+  /// maps to [ContinueNode.unknownNodeSerial], which never matches the active node.
   static JourneyNode map(NodeMessage message, String journeyId) =>
       switch (message.type) {
         NodeType.continueNode => ContinueNode(
           journeyId: journeyId,
+          nodeSerial: message.nodeSerial ?? ContinueNode.unknownNodeSerial,
           header: message.header,
           description: message.pageDescription,
           stage: message.stage,
@@ -28,7 +33,12 @@ class NodeMapper {
               message.callbacks
                   ?.whereType<CallbackMessage>()
                   .map(
-                    (callback) => mapCallback(callback, journeyId: journeyId),
+                    (callback) => mapCallback(
+                      callback,
+                      journeyId: journeyId,
+                      nodeSerial:
+                          message.nodeSerial ?? ContinueNode.unknownNodeSerial,
+                    ),
                   )
                   .toList() ??
               const [],
@@ -50,11 +60,13 @@ class NodeMapper {
   /// [CallbackMessage.raw] (the native callback's full JSON) is still populated on the wire for
   /// these types, for debugging/diagnostic purposes and for add-on callbacks to read.
   ///
-  /// [journeyId] is required, with no default: an add-on callback uses it to address its live native
-  /// callback, so an empty or guessed id would only fail later with "instance not found".
+  /// [journeyId] and [nodeSerial] are required, with no default: an add-on callback uses them to
+  /// address its live native callback, so an empty or guessed id would only fail later with
+  /// "instance not found", and a guessed serial would address the wrong node.
   static Callback mapCallback(
     CallbackMessage message, {
     required String journeyId,
+    required int nodeSerial,
   }) => switch (message.type) {
     CallbackType.nameCallback => NameCallback(
       type: message.type,
@@ -179,7 +191,7 @@ class NodeMapper {
       failedPolicies: _castFailedPolicies(message.failedPolicies),
     ),
     _ =>
-      Callback.tryFromAddOn(message, journeyId) ??
+      Callback.tryFromAddOn(message, journeyId, nodeSerial) ??
           TextOutputCallback(
             type: message.type,
             index: message.index,

@@ -19,13 +19,27 @@ final class ContinueNode extends JourneyNode {
   const ContinueNode({
     required this.journeyId,
     required this.callbacks,
+    this.nodeSerial = unknownNodeSerial,
     this.header,
     this.description,
     this.stage,
   });
 
+  /// The [nodeSerial] of a node built without one (a hand-made node in a test, or a wire message
+  /// that carried none). Native serials start at 1, so this never matches the active node: an
+  /// add-on call or a `JourneyClient.next` made with it is rejected rather than applied to a node
+  /// it didn't come from.
+  static const int unknownNodeSerial = -1;
+
   /// The native `Journey` handle this node belongs to; needed to call `next()`.
   final String journeyId;
+
+  /// Which native node this is. Native assigns a new, strictly increasing serial each time it
+  /// caches a node. `JourneyClient.next` and add-on callbacks send it back with their calls, so a
+  /// call can only act on the node it came from: once the Journey has moved on (a `next()` or a
+  /// restart), a submit or a callback from this node is rejected instead of being applied to
+  /// whichever node is current.
+  final int nodeSerial;
 
   /// The callbacks to render and collect values for before calling `JourneyClient.next()`.
   final List<Callback> callbacks;

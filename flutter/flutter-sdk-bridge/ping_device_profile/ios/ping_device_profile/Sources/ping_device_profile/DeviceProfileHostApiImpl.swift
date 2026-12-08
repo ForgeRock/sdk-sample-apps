@@ -19,13 +19,17 @@ let deviceProfileCallbackType = "DeviceProfileCallback"
 final class DeviceProfileHostApiImpl: PingDeviceProfileHostApi, @unchecked Sendable {
     func collect(
         journeyId: String,
+        nodeSerial: Int64,
         callbackIndex: Int64,
         completion: @escaping (Result<[String?: Any?], Error>) -> Void
     ) {
         Task {
             do {
                 let handle = try await CoreRuntime.journeyRegistry.requireActiveNode(journeyId)
+                // `nodeSerial` names the node the Dart callback came from; if the Journey has moved
+                // on, `withItem` rejects the call instead of collecting on a different node.
                 let profile = try await handle.withItem(
+                    nodeSerial: nodeSerial,
                     type: deviceProfileCallbackType,
                     index: Int(callbackIndex)
                 ) { item in

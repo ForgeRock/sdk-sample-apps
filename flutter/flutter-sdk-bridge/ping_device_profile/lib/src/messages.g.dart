@@ -14,9 +14,9 @@ import 'package:flutter/services.dart';
 import 'package:meta/meta.dart' show immutable, protected, visibleForTesting;
 
 Object? _extractReplyValueOrThrow(
-    List<Object?>? replyList,
-    String channelName, {
-    required bool isNullValid,
+  List<Object?>? replyList,
+  String channelName, {
+  required bool isNullValid,
 }) {
   if (replyList == null) {
     throw PlatformException(
@@ -37,8 +37,6 @@ Object? _extractReplyValueOrThrow(
   }
   return replyList.firstOrNull;
 }
-
-
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -69,9 +67,13 @@ class PingDeviceProfileHostApi {
   /// Constructor for [PingDeviceProfileHostApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
   /// BinaryMessenger will be used which routes to the host platform.
-  PingDeviceProfileHostApi({BinaryMessenger? binaryMessenger, String messageChannelSuffix = ''})
-      : pigeonVar_binaryMessenger = binaryMessenger,
-        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+  PingDeviceProfileHostApi({
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) : pigeonVar_binaryMessenger = binaryMessenger,
+       pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty
+           ? '.$messageChannelSuffix'
+           : '';
   final BinaryMessenger? pigeonVar_binaryMessenger;
 
   static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
@@ -79,8 +81,12 @@ class PingDeviceProfileHostApi {
   final String pigeonVar_messageChannelSuffix;
 
   /// Runs the native device profile collection on the `DeviceProfileCallback` at
-  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the current node of the Journey
-  /// [journeyId], and returns the collected profile.
+  /// [callbackIndex] (0-based among `DeviceProfileCallback`s) in the node of the Journey
+  /// [journeyId] that carries [nodeSerial], and returns the collected profile.
+  ///
+  /// [nodeSerial] names the exact node the Dart callback came from. If the Journey has since moved
+  /// on (a `next()` or a restart), the call is rejected with a `state` error rather than being
+  /// applied to whichever node is current now.
   ///
   /// The native SDK also stores the profile on the callback itself, so after this completes the
   /// app only has to submit the node with `JourneyClient.next`.
@@ -88,22 +94,29 @@ class PingDeviceProfileHostApi {
   /// The profile is the native SDK's own JSON (device identifier, metadata, location); its shape
   /// differs by platform and by which collectors ran, so it is returned as a plain map. It can
   /// contain a device identifier and location, so it must never be logged.
-  Future<Map<String?, Object?>> collect(String journeyId, int callbackIndex) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.ping_device_profile.PingDeviceProfileHostApi.collect$pigeonVar_messageChannelSuffix';
+  Future<Map<String?, Object?>> collect(
+    String journeyId,
+    int nodeSerial,
+    int callbackIndex,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.ping_device_profile.PingDeviceProfileHostApi.collect$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[journeyId, callbackIndex]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[journeyId, nodeSerial, callbackIndex],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: false,
-    )
-    ;
-    return (pigeonVar_replyValue! as Map<Object?, Object?>).cast<String?, Object?>();
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as Map<Object?, Object?>)
+        .cast<String?, Object?>();
   }
 }

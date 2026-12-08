@@ -19,6 +19,7 @@ class ActiveNodeAccessTest {
 
     private class FakeAccess : ActiveNodeAccess {
         override suspend fun <T> withItem(
+            nodeSerial: Long,
             type: String,
             index: Int,
             block: suspend (item: Any) -> T,

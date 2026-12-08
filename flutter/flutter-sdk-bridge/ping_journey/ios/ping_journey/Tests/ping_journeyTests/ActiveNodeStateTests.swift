@@ -24,9 +24,9 @@ final class ActiveNodeStateTests: XCTestCase {
         let state = ActiveNodeState()
         state.set(makeContinueNode(actions: [firstName, password, secondName]))
 
-        let first = try await state.withItem(type: "NameCallback", index: 0) { $0 as AnyObject }
-        let second = try await state.withItem(type: "NameCallback", index: 1) { $0 as AnyObject }
-        let pw = try await state.withItem(type: "PasswordCallback", index: 0) { $0 as AnyObject }
+        let first = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { $0 as AnyObject }
+        let second = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 1) { $0 as AnyObject }
+        let pw = try await state.withItem(nodeSerial: state.serial, type: "PasswordCallback", index: 0) { $0 as AnyObject }
 
         XCTAssertTrue(first === firstName)
         XCTAssertTrue(second === secondName)
@@ -37,7 +37,7 @@ final class ActiveNodeStateTests: XCTestCase {
         let state = ActiveNodeState()
         state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
 
-        let result = try await state.withItem(type: "NameCallback", index: 0) { _ in "done" }
+        let result = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in "done" }
 
         XCTAssertEqual(result, "done")
     }
@@ -46,7 +46,7 @@ final class ActiveNodeStateTests: XCTestCase {
         let state = ActiveNodeState()
 
         do {
-            _ = try await state.withItem(type: "NameCallback", index: 0) { _ in 0 }
+            _ = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in 0 }
             XCTFail("expected ActiveNodeError.noActiveNode")
         } catch ActiveNodeError.noActiveNode {
             // expected
@@ -61,7 +61,7 @@ final class ActiveNodeStateTests: XCTestCase {
 
         for (type, index) in [("PasswordCallback", 0), ("NameCallback", 1), ("NameCallback", -1)] {
             do {
-                _ = try await state.withItem(type: type, index: index) { _ in 0 }
+                _ = try await state.withItem(nodeSerial: state.serial, type: type, index: index) { _ in 0 }
                 XCTFail("expected ActiveNodeError.itemNotFound for \(type) at \(index)")
             } catch ActiveNodeError.itemNotFound(let errorType, let errorIndex) {
                 XCTAssertEqual(errorType, type)
@@ -79,14 +79,14 @@ final class ActiveNodeStateTests: XCTestCase {
         let state = ActiveNodeState()
         state.set(makeContinueNode(actions: [untyped, name]))
 
-        let found = try await state.withItem(type: "NameCallback", index: 0) { item in
+        let found = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { item in
             (item as? NameCallback) === name
         }
         XCTAssertTrue(found)
 
         // The typeless callback matches no type, so this is still a bad type/index pair.
         do {
-            _ = try await state.withItem(type: "PasswordCallback", index: 0) { _ in 0 }
+            _ = try await state.withItem(nodeSerial: state.serial, type: "PasswordCallback", index: 0) { _ in 0 }
             XCTFail("expected ActiveNodeError.itemNotFound")
         } catch ActiveNodeError.itemNotFound {
         } catch {
@@ -102,7 +102,7 @@ final class ActiveNodeStateTests: XCTestCase {
         state.set(makeContinueNode(actions: [oldCallback]))
         state.set(makeContinueNode(actions: [newCallback]))
 
-        let found = try await state.withItem(type: "NameCallback", index: 0) { $0 as AnyObject }
+        let found = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { $0 as AnyObject }
         XCTAssertTrue(found === newCallback)
     }
 
@@ -123,7 +123,7 @@ final class ActiveNodeStateTests: XCTestCase {
 
         XCTAssertNil(state.current)
         do {
-            _ = try await state.withItem(type: "NameCallback", index: 0) { _ in 0 }
+            _ = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in 0 }
             XCTFail("expected ActiveNodeError.noActiveNode")
         } catch ActiveNodeError.noActiveNode {
             // expected
@@ -140,7 +140,7 @@ final class ActiveNodeStateTests: XCTestCase {
         let release = Gate()
 
         let holder = Task {
-            try await state.withItem(type: "NameCallback", index: 0) { _ in
+            try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in
                 await recorder.add("item-start")
                 await entered.open()
                 await release.wait()
@@ -241,7 +241,7 @@ final class ActiveNodeStateTests: XCTestCase {
         let release = Gate()
 
         let holder = Task {
-            try await state.withItem(type: "NameCallback", index: 0) { item in
+            try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { item in
                 await recorder.add("item-start")
                 await entered.open()
                 await release.wait()
@@ -278,7 +278,7 @@ final class ActiveNodeStateTests: XCTestCase {
         let release = Gate()
 
         let holder = Task {
-            try await state.withItem(type: "NameCallback", index: 0) { _ in
+            try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in
                 await recorder.add("item-start")
                 await entered.open()
                 await release.wait()
@@ -301,11 +301,164 @@ final class ActiveNodeStateTests: XCTestCase {
         XCTAssertEqual(afterwards, ["item-start", "item-end", "lock"])
     }
 
+    // --- Node serial -------------------------------------------------------------------------
+
+    func testSerialStartsAtZeroAndEverySetAssignsANewIncreasingOne() async throws {
+        let state = ActiveNodeState()
+        XCTAssertEqual(state.serial, 0)
+
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let first = state.serial
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let second = state.serial
+        // A terminal node caches nothing but still moves the serial on, so a callback from the node
+        // before it can't match whatever comes next.
+        state.set(SuccessNode(session: EmptySession()))
+        let third = state.serial
+
+        XCTAssertEqual(first, 1)
+        XCTAssertGreaterThan(second, first)
+        XCTAssertGreaterThan(third, second)
+    }
+
+    func testRequireSerialAcceptsTheCurrentSerialAndRejectsAnyOther() async throws {
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let first = state.serial
+        try state.requireSerial(first)
+
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+
+        // The serial Dart sends for a node it built without one is -1; native never assigns it.
+        for stale in [first, state.serial + 1, -1] {
+            XCTAssertThrowsError(try state.requireSerial(stale)) { error in
+                guard case ActiveNodeError.staleNode = error else {
+                    return XCTFail("expected ActiveNodeError.staleNode, got \(error)")
+                }
+            }
+        }
+        XCTAssertNoThrow(try state.requireSerial(state.serial))
+    }
+
+    func testWithItemRejectsASerialThatIsNoLongerCurrent() async throws {
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let staleSerial = state.serial
+        // The Journey moves on: a later node holds a callback of the same type at the same index.
+        let later = await makeCallback(NameCallback(), type: "NameCallback")
+        state.set(makeContinueNode(actions: [later]))
+
+        do {
+            _ = try await state.withItem(nodeSerial: staleSerial, type: "NameCallback", index: 0) { _ in 0 }
+            XCTFail("expected ActiveNodeError.staleNode")
+        } catch ActiveNodeError.staleNode {
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+
+        // The current node is still reachable with its own serial.
+        let found = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { $0 as AnyObject }
+        XCTAssertTrue(found === later)
+    }
+
+    func testAStaleSerialIsReportedAsStaleEvenWhenTheItemWouldNotBeFound() async throws {
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let staleSerial = state.serial
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+
+        do {
+            _ = try await state.withItem(nodeSerial: staleSerial, type: "PasswordCallback", index: 3) { _ in 0 }
+            XCTFail("expected ActiveNodeError.staleNode")
+        } catch ActiveNodeError.staleNode {
+            // Not itemNotFound: which node the caller means is checked before the item.
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testStartWithMovesTheSerialOnSoCallbacksFromBeforeARestartAreRejected() async throws {
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let beforeRestart = state.serial
+        let restarted = makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")])
+
+        _ = try await state.startWith { restarted }
+
+        XCTAssertGreaterThan(state.serial, beforeRestart)
+        do {
+            _ = try await state.withItem(nodeSerial: beforeRestart, type: "NameCallback", index: 0) { _ in 0 }
+            XCTFail("expected ActiveNodeError.staleNode")
+        } catch ActiveNodeError.staleNode {
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testStartWithHandsBackTheNodeTogetherWithTheSerialItWasCachedUnder() async throws {
+        let state = ActiveNodeState()
+        let started = makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")])
+
+        let (node, serial) = try await state.startWith({ started }, mapped: { node, serial in
+            (node as AnyObject, serial)
+        })
+
+        XCTAssertTrue(node === started)
+        XCTAssertEqual(serial, state.serial)
+        let found = try await state.withItem(nodeSerial: serial, type: "NameCallback", index: 0) { _ in "reached" }
+        XCTAssertEqual(found, "reached")
+    }
+
+    func testACallQueuedBehindNextIsJudgedAgainstTheNodeNextProduced() async throws {
+        // The add-on call arrives while a next() is in flight. Its serial was valid when the call
+        // was made, but by the time it gets the lock the node has moved on, so it must be rejected
+        // rather than run on the new node. This is the race a Dart-side check can't close.
+        let state = ActiveNodeState()
+        state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
+        let serialOfCaller = state.serial
+        let successor = makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")])
+        let nextHoldsLock = Gate()
+        let finishNext = Gate()
+        let recorder = Recorder()
+
+        let next = Task {
+            try await state.withLock {
+                await nextHoldsLock.open()
+                await finishNext.wait()
+                state.set(successor)
+            }
+        }
+        await nextHoldsLock.wait()
+        let queued = Task { () -> Error? in
+            do {
+                _ = try await state.withItem(nodeSerial: serialOfCaller, type: "NameCallback", index: 0) { _ in
+                    await recorder.add("ran-on-a-node")
+                }
+                return nil
+            } catch {
+                return error
+            }
+        }
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let whileHeld = await recorder.events
+        XCTAssertEqual(whileHeld, [], "the call waits for the lock next() holds")
+
+        await finishNext.open()
+        try await next.value
+        let outcome = await queued.value
+        guard case ActiveNodeError.staleNode? = outcome else {
+            return XCTFail("expected ActiveNodeError.staleNode, got \(String(describing: outcome))")
+        }
+        let afterwards = await recorder.events
+        XCTAssertEqual(afterwards, [], "the block must not run on the node next() produced")
+    }
+
     // --- Reentrancy --------------------------------------------------------------------------
 
     func testWithItemInsideWithItemThrowsInsteadOfDeadlocking() async throws {
         try await assertReentryRejected { state in
-            _ = try await state.withItem(type: "NameCallback", index: 0) { _ in 0 }
+            _ = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in 0 }
         }
     }
 
@@ -334,7 +487,7 @@ final class ActiveNodeStateTests: XCTestCase {
 
         do {
             _ = try await state.withLock {
-                try await state.withItem(type: "NameCallback", index: 0) { _ in 0 }
+                try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in 0 }
             }
             XCTFail("expected ActiveNodeError.reentrantLock")
         } catch ActiveNodeError.reentrantLock {
@@ -350,8 +503,8 @@ final class ActiveNodeStateTests: XCTestCase {
         let second = ActiveNodeState()
         second.set(makeContinueNode(actions: [await makeCallback(PasswordCallback(), type: "PasswordCallback")]))
 
-        let result = try await first.withItem(type: "NameCallback", index: 0) { _ in
-            try await second.withItem(type: "PasswordCallback", index: 0) { _ in "both" }
+        let result = try await first.withItem(nodeSerial: first.serial, type: "NameCallback", index: 0) { _ in
+            try await second.withItem(nodeSerial: second.serial, type: "PasswordCallback", index: 0) { _ in "both" }
         }
 
         XCTAssertEqual(result, "both")
@@ -364,9 +517,9 @@ final class ActiveNodeStateTests: XCTestCase {
         second.set(makeContinueNode(actions: [await makeCallback(PasswordCallback(), type: "PasswordCallback")]))
 
         do {
-            _ = try await first.withItem(type: "NameCallback", index: 0) { _ in
-                try await second.withItem(type: "PasswordCallback", index: 0) { _ in
-                    try await first.withItem(type: "NameCallback", index: 0) { _ in 0 }
+            _ = try await first.withItem(nodeSerial: first.serial, type: "NameCallback", index: 0) { _ in
+                try await second.withItem(nodeSerial: second.serial, type: "PasswordCallback", index: 0) { _ in
+                    try await first.withItem(nodeSerial: first.serial, type: "NameCallback", index: 0) { _ in 0 }
                 }
             }
             XCTFail("expected ActiveNodeError.reentrantLock")
@@ -388,7 +541,7 @@ final class ActiveNodeStateTests: XCTestCase {
         state.set(makeContinueNode(actions: [await makeCallback(NameCallback(), type: "NameCallback")]))
 
         do {
-            try await state.withItem(type: "NameCallback", index: 0) { _ in try await reenter(state) }
+            try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in try await reenter(state) }
             XCTFail("expected ActiveNodeError.reentrantLock", file: file, line: line)
         } catch ActiveNodeError.reentrantLock {
             // expected
@@ -397,7 +550,7 @@ final class ActiveNodeStateTests: XCTestCase {
         }
 
         // The rejected call must not have wedged the lock.
-        let ok = try await state.withItem(type: "NameCallback", index: 0) { _ in "ok" }
+        let ok = try await state.withItem(nodeSerial: state.serial, type: "NameCallback", index: 0) { _ in "ok" }
         XCTAssertEqual(ok, "ok", file: file, line: line)
     }
 

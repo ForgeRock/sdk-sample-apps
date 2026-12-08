@@ -33,6 +33,7 @@ class DeviceProfileHostApiImpl : PingDeviceProfileHostApi {
 
     override fun collect(
         journeyId: String,
+        nodeSerial: Long,
         callbackIndex: Long,
         callback: (Result<Map<String?, Any?>>) -> Unit
     ) {
@@ -40,7 +41,13 @@ class DeviceProfileHostApiImpl : PingDeviceProfileHostApi {
             val result =
                 runCatching {
                     val handle = CoreRuntime.journeyRegistry.requireActiveNode(journeyId)
-                    handle.withItem(DEVICE_PROFILE_CALLBACK_TYPE, callbackIndex.toInt()) { item ->
+                    // nodeSerial names the node the Dart callback came from; if the Journey has moved
+                    // on, withItem rejects the call instead of collecting on a different node.
+                    handle.withItem(
+                        nodeSerial,
+                        DEVICE_PROFILE_CALLBACK_TYPE,
+                        callbackIndex.toInt(),
+                    ) { item ->
                         val profileCallback =
                             item as? DeviceProfileCallback
                                 ?: throw IllegalArgumentException(

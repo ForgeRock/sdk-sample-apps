@@ -50,7 +50,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * passthrough blob.
  */
 internal object JourneyNodeMapper {
-    fun map(node: Node): NodeMessage =
+    /**
+     * [nodeSerial] is the serial `ActiveNodeState` assigned when it cached [node]; it goes on the
+     * wire for a [ContinueNode] only, so Dart can say which node a callback came from.
+     */
+    fun map(node: Node, nodeSerial: Long? = null): NodeMessage =
         when (node) {
             is ContinueNode ->
                 try {
@@ -60,6 +64,7 @@ internal object JourneyNodeMapper {
                         pageDescription = node.description,
                         stage = node.stage,
                         callbacks = mapCallbacks(node),
+                        nodeSerial = nodeSerial,
                     )
                 } catch (e: IllegalStateException) {
                     // A callback with no `"type"` can't be addressed on the wire. Report it as a
