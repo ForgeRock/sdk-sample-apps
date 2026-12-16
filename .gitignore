@@ -103,6 +103,7 @@ outputs/*
 !flutter/flutter-sdk-bridge/ping_davinci/android/gradle/wrapper/gradle-wrapper.jar
 !flutter/flutter-sdk-bridge/ping_oidc/android/gradle/wrapper/gradle-wrapper.jar
 !flutter/flutter-sdk-bridge/ping_device_profile/android/gradle/wrapper/gradle-wrapper.jar
+!flutter/flutter-sdk-bridge/ping_external_idp/android/gradle/wrapper/gradle-wrapper.jar
 *.war
 *.nar
 *.ear

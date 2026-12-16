@@ -23,6 +23,8 @@ Advanced Identity Cloud authentication Journey. It demonstrates:
   so the journey only advances once the profile was collected; if the collection fails (iOS, for
   example, when location access is denied) the error is shown and the step offers "Try again".
 - Resuming a journey suspended by an Email Suspend node from the emailed link (deep link).
+- Social sign-in (Google, Facebook, Apple): a Select Identity Provider chooser that renders one button per
+  provider the server offers, and the provider's own sign-in (`ping_external_idp`).
 - Advancing the flow (`next()`) and recovering from an `ErrorNode`/`FailureNode` via a "Try Again"
   button.
 - Retrieving the access/refresh token and userinfo after a successful login (OIDC module).
@@ -71,6 +73,69 @@ To try out the Journey Flutter sample, perform these steps:
      set programmatically from `redirectUri`, so there is no `CFBundleURLTypes` entry to add.
 6. Run the app: `flutter run` from this directory (`flutter-journey/`), or open
    `ios/Runner.xcworkspace` in Xcode / the Android project in Android Studio.
+
+## Social sign-in (External IdP)
+
+A journey with a **Select Identity Provider** node renders a button for each provider the server offers
+(and a "Next" for username/password when the node allows local sign-in). Picking one submits the choice;
+the next page runs the provider's own sign-in (Google's Credential Manager sheet, the Facebook SDK, or
+Sign in with Apple) and continues the journey when it finishes. Cancelling or a failed sign-in offers "Try again" or "Choose another
+provider", which starts the journey over at the chooser. While a provider's sign-in is on screen the sample shows
+its spinner and has no cancel button: close the provider's own UI to cancel (see
+[A sign-in that never returns](../flutter-sdk-bridge/ping_external_idp/README.md#a-sign-in-that-never-returns-known-limitation)).
+The provider's token stays in the native SDK — the app never sees it. See
+[`ping_external_idp`](../flutter-sdk-bridge/ping_external_idp/README.md) for how it works and what each
+platform needs.
+
+The sample ships with **placeholder** provider values so it builds and runs with nothing configured;
+a provider only signs in once you replace its placeholders with your own registrations. The buttons
+come from the server, so no Dart flag is needed.
+
+1. **Journey.** Use a Select Identity Provider node feeding a Social Provider Handler node (`clientType`
+   `NATIVE`). Filter the providers to the platform you run: `google-ios`, `facebook-ios`, `apple-ios` on
+   iOS, and `google-android`, `facebook-android`, `apple-android` on Android (a clone of the journey is
+   the simplest way to have both).
+2. **Register the app** with each provider you use. The identifiers to register against:
+
+   | | Value |
+   |---|---|
+   | Android `applicationId` | `com.pingidentity.flutter.flutter_journey` |
+   | iOS bundle ID | `com.pingidentity.flutter.flutterJourney` |
+   | Android signing SHA-1 | your own: `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android` |
+
+   `com.pingidentity.flutter.journey` is only the resume deep-link scheme, not an app ID.
+3. **Replace the placeholders** with your public identifiers (never a client secret — this repository is
+   public):
+
+   | Provider | Android | iOS |
+   |---|---|---|
+   | Google | Nothing in the app; the Web client ID goes in the journey's Google provider in AIC | `GIDClientID` and the reversed client ID URL scheme in [`ios/Runner/Info.plist`](ios/Runner/Info.plist) |
+   | Facebook | `facebook_app_id`, `facebook_client_token`, `fb_login_protocol_scheme` in [`android/app/src/main/res/values/strings.xml`](android/app/src/main/res/values/strings.xml) | `FacebookAppID`, `FacebookClientToken` and the `fb<app id>` URL scheme in `Info.plist` |
+   | Apple | A Services ID and return URL (it signs in through the browser; see below) | The Sign in with Apple capability, already declared in [`ios/Runner/Runner.entitlements`](ios/Runner/Runner.entitlements) |
+
+   The Android provider SDKs are already in `android/app/build.gradle.kts`.
+4. **Signing for a device (iOS).** Because of the Sign in with Apple entitlement, a device build needs a
+   provisioning profile that includes the capability. Automatic signing for a team that can create one is
+   enough; to build without Apple sign-in, remove `CODE_SIGN_ENTITLEMENTS` from the Runner target.
+   Simulator builds are unaffected.
+
+On Android, Apple sign-in uses the browser, and it only returns to the app when **three values use the same
+URI scheme**:
+
+| Where | Value |
+|---|---|
+| App manifest placeholder | `manifestPlaceholders["appRedirectUriScheme"]` in `android/app/build.gradle.kts` |
+| Return URI the app passes | `Env.redirectUri` (this sample passes it to the sign-in), set by `PINGAIC_REDIRECT_URI` |
+| AIC Apple provider | The provider's "redirect after form post" URL, such as `<scheme>://oauth2redirect` |
+
+Apple's own return URL is a different thing: it stays AM's form-post endpoint,
+`https://<tenant>/am/oauth2/client/form_post/<provider>`.
+
+If any of the three differs, the sign-in itself succeeds but the browser tab stays open afterwards instead of
+returning to the app, and the sample keeps showing its progress spinner. Closing the tab ends the attempt as
+"Sign-in was cancelled". `PINGAIC_REDIRECT_URI` is read at compile time, so after changing it do a full rebuild
+and restart, not a hot reload. The manifest placeholder, the OIDC login redirect and this one all share the
+same `appRedirectUriScheme`, so a scheme that already works for OIDC login is the one to reuse.
 
 ## Resuming a suspended journey (deep link)
 
