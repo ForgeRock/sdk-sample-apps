@@ -80,6 +80,8 @@ abstract final class CallbackType {
     textInputCallback,
     textOutputCallback,
     suspendedTextOutputCallback,
+    confirmationCallback,
+    pollingWaitCallback,
     stringAttributeInputCallback,
     numberAttributeInputCallback,
     booleanAttributeInputCallback,

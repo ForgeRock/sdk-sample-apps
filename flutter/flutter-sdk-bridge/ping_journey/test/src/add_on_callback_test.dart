@@ -179,14 +179,59 @@ void main() {
       );
     });
 
+    // Every core wire type `CallbackType` declares, listed by hand. Looping over `CallbackType.all`
+    // can only check what is already in the set, so it could never notice a constant that was not
+    // added to it. When a core constant is added to `CallbackType`, add it here as well as to `all`.
+    const coreTypes = <String>[
+      CallbackType.nameCallback,
+      CallbackType.passwordCallback,
+      CallbackType.validatedUsernameCallback,
+      CallbackType.validatedPasswordCallback,
+      CallbackType.validatedCreateUsernameCallback,
+      CallbackType.validatedCreatePasswordCallback,
+      CallbackType.choiceCallback,
+      CallbackType.kbaCreateCallback,
+      CallbackType.termsAndConditionsCallback,
+      CallbackType.textInputCallback,
+      CallbackType.textOutputCallback,
+      CallbackType.suspendedTextOutputCallback,
+      CallbackType.confirmationCallback,
+      CallbackType.pollingWaitCallback,
+      CallbackType.stringAttributeInputCallback,
+      CallbackType.numberAttributeInputCallback,
+      CallbackType.booleanAttributeInputCallback,
+    ];
+
+    test('CallbackType.all holds every core callback type', () {
+      expect(CallbackType.all, containsAll(coreTypes));
+      expect(CallbackType.all, hasLength(coreTypes.length));
+    });
+
     test('a core callback type cannot be registered as an add-on', () {
-      for (final type in CallbackType.all) {
+      for (final type in coreTypes) {
         expect(
           () => Callback.registerAddOn(type, _FakeAddOnCallback.new),
           throwsArgumentError,
           reason: type,
         );
       }
+    });
+
+    test('the flow-control callback types cannot be registered as add-ons', () {
+      expect(
+        () => Callback.registerAddOn(
+          CallbackType.confirmationCallback,
+          _FakeAddOnCallback.new,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => Callback.registerAddOn(
+          CallbackType.pollingWaitCallback,
+          _FakeAddOnCallback.new,
+        ),
+        throwsArgumentError,
+      );
     });
 
     test('a core type is not routed to the registry', () {

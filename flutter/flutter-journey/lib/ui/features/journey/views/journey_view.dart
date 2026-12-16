@@ -102,15 +102,21 @@ class _ContinueNodeView extends StatelessWidget {
   final JourneyViewModel viewModel;
 
   /// Whether the shared Next button is offered. Callbacks that submit or advance the node
-  /// themselves (a confirmation button, a polling timer) or hold it until something else happens
-  /// (a suspended journey waiting for its emailed link) suppress it. This mirrors the Kotlin and
-  /// SwiftUI samples' `showNext` logic, which hide it for Confirmation and SuspendedTextOutput;
-  /// PollingWait is suppressed here too, since a manual Next would race its auto-advance.
+  /// themselves (a confirmation button, a polling timer, a device profile collection) or hold it
+  /// until something else happens (a suspended journey waiting for its emailed link) suppress it.
+  /// This mirrors the Kotlin and SwiftUI samples' `showNext` logic, which hide it for Confirmation
+  /// and SuspendedTextOutput; PollingWait is suppressed here too, since a manual Next would race
+  /// its auto-advance.
+  ///
+  /// DeviceProfile is suppressed so the journey can only advance once the profile was collected:
+  /// with Next shown, a failed collection could be skipped, and the journey would continue without
+  /// the profile. The view offers "Try again" instead.
   static bool _showNext(ContinueNode node) => !node.callbacks.any(
     (callback) =>
         callback is ConfirmationCallback ||
         callback is PollingWaitCallback ||
-        callback is SuspendedTextOutputCallback,
+        callback is SuspendedTextOutputCallback ||
+        callback is DeviceProfileCallback,
   );
 
   @override
@@ -208,7 +214,11 @@ class _ContinueNodeView extends StatelessWidget {
                   ),
                 DeviceProfileCallback() => DeviceProfileCallbackView(
                   callback: callback,
-                  collect: () => viewModel.collectDeviceProfile(callback),
+                  // `collectDeviceProfile` returns whether the request ran; a collection that ran
+                  // and failed has set the view model's error, so only both together is a success.
+                  collect: () async =>
+                      await viewModel.collectDeviceProfile(callback) &&
+                      viewModel.error == null,
                 ),
                 AddOnCallback() => TextOutputCallbackView(
                   callback: TextOutputCallback(

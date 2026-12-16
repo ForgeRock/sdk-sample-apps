@@ -16,6 +16,7 @@
 - Android: an OIDC client handle carrying only `openId` no longer fails the token exchange on the native `OidcClientConfig.clone()` `lateinit discoveryEndpoint` bug
 - An OIDC client handle with `openId` and no `discoveryEndpoint` now skips discovery on both platforms. With a `discoveryEndpoint` as well, discovery runs and `openId` patches the result on both platforms (Android previously skipped discovery)
 - iOS: native `OidcError.configurationError` (new in 2.2.0) maps to `PingException.type == "argument"`
+- `CallbackType.all` now includes `ConfirmationCallback` and `PollingWaitCallback`, so `Callback.registerAddOn` rejects them like every other core type; it previously let both be registered as add-ons. The rejection test now checks a hand-written list of every core type instead of looping over `CallbackType.all`, which could not notice a type missing from the set
 
 #### Known limitations
 - `par: true` with an `openId`-only OIDC client handle does not use PAR (no PAR endpoint in `OidcOpenIdConfig`). Supply a `discoveryEndpoint` to use PAR
