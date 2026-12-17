@@ -17,17 +17,29 @@ class NodeMapper {
 
   /// Maps a [NodeMessage] to the matching [JourneyNode] subtype. [journeyId] is injected (it's
   /// not carried on the wire node itself) so [ContinueNode] can address a later `next()` call.
+  ///
+  /// A continue node's [NodeMessage.nodeSerial] is passed on to the node and to each of its
+  /// callbacks, so an add-on callback can say which node it came from. A message that carries none
+  /// maps to [ContinueNode.unknownNodeSerial], which never matches the active node.
   static JourneyNode map(NodeMessage message, String journeyId) =>
       switch (message.type) {
         NodeType.continueNode => ContinueNode(
           journeyId: journeyId,
+          nodeSerial: message.nodeSerial ?? ContinueNode.unknownNodeSerial,
           header: message.header,
           description: message.pageDescription,
           stage: message.stage,
           callbacks:
               message.callbacks
                   ?.whereType<CallbackMessage>()
-                  .map(mapCallback)
+                  .map(
+                    (callback) => mapCallback(
+                      callback,
+                      journeyId: journeyId,
+                      nodeSerial:
+                          message.nodeSerial ?? ContinueNode.unknownNodeSerial,
+                    ),
+                  )
                   .toList() ??
               const [],
         ),
@@ -42,13 +54,20 @@ class NodeMapper {
       };
 
   /// Maps a [CallbackMessage] to the matching [Callback] subtype, keyed by its native class-name
-  /// [CallbackMessage.type]. Unrecognized types are not representable in the v1 sealed hierarchy,
-  /// so the `_` case below renders them as a generic [TextOutputCallback] with a placeholder
-  /// message instead of dropping them. [CallbackMessage.raw] (the native callback's full JSON) is
-  /// still populated on the wire for these types, for debugging/diagnostic purposes.
+  /// [CallbackMessage.type]. A type no core case matches goes to the add-on registry
+  /// ([Callback.registerAddOn]); if none is registered, the `_` case below renders it as a generic
+  /// [TextOutputCallback] with a placeholder message instead of dropping it.
+  /// [CallbackMessage.raw] (the native callback's full JSON) is still populated on the wire for
+  /// these types, for debugging/diagnostic purposes and for add-on callbacks to read.
+  ///
+  /// [journeyId] and [nodeSerial] are required, with no default: an add-on callback uses them to
+  /// address its live native callback, so an empty or guessed id would only fail later with
+  /// "instance not found", and a guessed serial would address the wrong node.
   static Callback mapCallback(
-    CallbackMessage message,
-  ) => switch (message.type) {
+    CallbackMessage message, {
+    required String journeyId,
+    required int nodeSerial,
+  }) => switch (message.type) {
     CallbackType.nameCallback => NameCallback(
       type: message.type,
       index: message.index,
@@ -171,14 +190,16 @@ class NodeMapper {
       policies: message.policies?.cast<String, Object?>(),
       failedPolicies: _castFailedPolicies(message.failedPolicies),
     ),
-    _ => TextOutputCallback(
-      type: message.type,
-      index: message.index,
-      message:
-          message.message ??
-          message.prompt ??
-          'Unsupported callback: ${message.type}',
-    ),
+    _ =>
+      Callback.tryFromAddOn(message, journeyId, nodeSerial) ??
+          TextOutputCallback(
+            type: message.type,
+            index: message.index,
+            message:
+                message.message ??
+                message.prompt ??
+                'Unsupported callback: ${message.type}',
+          ),
   };
 
   static List<Map<String, Object?>> _castFailedPolicies(List<Object?>? raw) =>

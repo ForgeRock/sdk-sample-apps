@@ -12,17 +12,9 @@ import PingOrchestrate
 import ping_core
 
 /// Implements the generated `PingJourneyHostApi`: `configureJourney`/`start` build the native
-/// `Journey` and cache the current node per `journeyId`; `next()` applies submitted callback
-/// values onto the cached `ContinueNode` and advances the flow.
+/// `Journey` and cache the current node on its `JourneyHandle`; `next()` applies submitted callback
+/// values onto that cached node and advances the flow.
 final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
-    private let lock = NSLock()
-
-    /// Most recent `ContinueNode` per journeyId, for future callback re-resolution.
-    private var continueNodeMap: [String: ContinueNode] = [:]
-
-    /// Serializes `next()` per journeyId so a double-submit can't race two callback applications.
-    private let nextSerializer = KeyedSerialExecutor()
-
     func configureJourney(config: JourneyConfigMessage, completion: @escaping (Result<String, Error>) -> Void) {
         Task {
             do {
@@ -41,38 +33,60 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
         completion: @escaping (Result<NodeMessage, Error>) -> Void
     ) {
         Task {
-            guard let journey = await resolveJourney(journeyId) else {
+            guard let handle = await resolveHandle(journeyId) else {
                 completion(.failure(JourneyErrorMapper.from(
                     JourneyErrorCodes.start, JourneyHostApiError.journeyNotFound(journeyId)
                 )))
                 return
             }
-            let node = await journey.start(name) { startOptions in
-                startOptions.forceAuth = options.forceAuth
-                startOptions.noSession = options.noSession
+            do {
+                // On the same serializer as next() and an add-on's withItem, so a restart can't
+                // swap the node while either is still using the previous one.
+                let message = try await handle.activeNode.startWith({
+                    await handle.journey.start(name) { startOptions in
+                        startOptions.forceAuth = options.forceAuth
+                        startOptions.noSession = options.noSession
+                    }
+                }, mapped: { node, serial in
+                    JourneyNodeMapper.map(node, nodeSerial: serial)
+                })
+                completion(.success(message))
+            } catch {
+                completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.start, error)))
             }
-            setNode(journeyId: journeyId, node: node)
-            completion(.success(JourneyNodeMapper.map(node)))
         }
     }
 
     func next(
         journeyId: String,
+        nodeSerial: Int64,
         values: [CallbackValueMessage?],
         completion: @escaping (Result<NodeMessage, Error>) -> Void
     ) {
         Task {
             do {
-                let message = try await nextSerializer.run(key: journeyId) { [self] in
-                    guard let currentNode = self.activeContinueNode(journeyId) else {
+                guard let handle = await resolveHandle(journeyId) else {
+                    throw JourneyHostApiError.journeyNotFound(journeyId)
+                }
+                let submitted = values.compactMap { $0 }
+                // Same lock an add-on's withItem takes, so a double-submit can't race two callback
+                // applications and a collect can't race a submit.
+                let message = try await handle.activeNode.withLock {
+                    guard let currentNode = handle.activeNode.current else {
                         throw JourneyHostApiError.stateError(
                             "No active ContinueNode found for journeyId=\(journeyId)"
                         )
                     }
-                    try JourneyCallbackValueApplier.apply(currentNode, values: values.compactMap { $0 })
+                    // The values were collected for the node carrying `nodeSerial`. If an earlier
+                    // submit of that node already advanced the Journey (a double tap), they must
+                    // not be applied to the node that is current now, nor advance it again. The
+                    // check is on the serializer, so it also catches a submit queued behind another.
+                    try handle.activeNode.requireSerial(nodeSerial)
+                    try JourneyCallbackValueApplier.apply(currentNode, values: submitted)
                     let nextNode = await currentNode.next()
-                    self.setNode(journeyId: journeyId, node: nextNode)
-                    return JourneyNodeMapper.map(nextNode)
+                    handle.activeNode.set(nextNode)
+                    // Read on the serializer, right after set(), so it is the serial of this node.
+                    return JourneyNodeMapper.map(nextNode, nodeSerial: handle.activeNode.serial)
                 }
                 completion(.success(message))
             } catch {
@@ -88,16 +102,19 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
     ) {
         Task {
             do {
-                let message = try await nextSerializer.run(key: journeyId) { [self] in
-                    let url = try JourneyResumeUri.validated(uri)
-                    guard let journey = await self.resolveJourney(journeyId) else {
-                        throw JourneyHostApiError.journeyNotFound(journeyId)
-                    }
-                    let node = await journey.resume(url)
-                    switch node {
+                let url = try JourneyResumeUri.validated(uri)
+                guard let handle = await resolveHandle(journeyId) else {
+                    throw JourneyHostApiError.journeyNotFound(journeyId)
+                }
+                // Like start(), a resume replaces the active node: it runs on the same serializer
+                // as next() and an add-on's withItem, and the node it replaces is closed once the
+                // new one is cached. A rejected resume throws inside the block, so the previously
+                // cached node, if any, is left untouched.
+                let message = try await handle.activeNode.startWith({
+                    let resumed = await handle.journey.resume(url)
+                    switch resumed {
                     // A rejected resume (stale/used link) is a failed operation, not a node to
-                    // render — surfaced as a typed error. The previously cached node, if any, is
-                    // left untouched.
+                    // render — surfaced as a typed error.
                     case let errorNode as ErrorNode:
                         let reason = errorNode.message.isEmpty
                             ? "The resume link was rejected by the server"
@@ -106,10 +123,11 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
                     case let failureNode as FailureNode:
                         throw failureNode.cause
                     default:
-                        self.setNode(journeyId: journeyId, node: node)
-                        return JourneyNodeMapper.map(node)
+                        return resumed
                     }
-                }
+                }, mapped: { node, serial in
+                    JourneyNodeMapper.map(node, nodeSerial: serial)
+                })
                 completion(.success(message))
             } catch {
                 completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.resume, error)))
@@ -273,50 +291,32 @@ final class JourneyHostApiImpl: PingJourneyHostApi, @unchecked Sendable {
                 let user = await handle.journey.journeyUser()
                 await user?.logout()
             }
-            clearNodeState(journeyId: journeyId)
-            completion(.success(true))
+            do {
+                try await handle.activeNode.clear()
+                completion(.success(true))
+            } catch {
+                completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.signOff, error)))
+            }
         }
     }
 
     func dispose(journeyId: String, completion: @escaping (Result<Void, Error>) -> Void) {
         Task {
-            clearNodeState(journeyId: journeyId)
-            await nextSerializer.remove(key: journeyId)
+            // Unregister first, so no new add-on call can resolve the Journey, then close its node;
+            // clear() waits for an operation still running on that node.
+            let handle = await resolveHandle(journeyId)
             await CoreRuntime.journeyRegistry.remove(journeyId)
-            completion(.success(()))
+            do {
+                try await handle?.activeNode.clear()
+                completion(.success(()))
+            } catch {
+                completion(.failure(JourneyErrorMapper.from(JourneyErrorCodes.dispose, error)))
+            }
         }
-    }
-
-    private func resolveJourney(_ journeyId: String) async -> Journey? {
-        await resolveHandle(journeyId)?.journey
     }
 
     private func resolveHandle(_ journeyId: String) async -> JourneyHandle? {
         await CoreRuntime.journeyRegistry.resolve(journeyId) as? JourneyHandle
-    }
-
-    private func activeContinueNode(_ journeyId: String) -> ContinueNode? {
-        lock.lock()
-        defer { lock.unlock() }
-        return continueNodeMap[journeyId]
-    }
-
-    private func setNode(journeyId: String, node: Node) {
-        lock.lock()
-        defer { lock.unlock() }
-        if let continueNode = node as? ContinueNode {
-            continueNodeMap[journeyId] = continueNode
-        } else {
-            continueNodeMap.removeValue(forKey: journeyId)
-        }
-    }
-
-    /// Closes the cached `ContinueNode` (mirrors Android's `removeJourney()`) before dropping it,
-    /// so any `Closeable` actions on the last node get a chance to release resources.
-    private func clearNodeState(journeyId: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        continueNodeMap.removeValue(forKey: journeyId)?.close()
     }
 }
 

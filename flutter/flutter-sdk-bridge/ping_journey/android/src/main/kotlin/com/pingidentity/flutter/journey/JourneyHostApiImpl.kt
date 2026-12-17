@@ -20,33 +20,22 @@ import com.pingidentity.journey.user
 import com.pingidentity.oidc.Token
 import android.net.Uri
 import android.util.Log
-import com.pingidentity.orchestrate.ContinueNode
 import com.pingidentity.orchestrate.ErrorNode
 import com.pingidentity.orchestrate.FailureNode
-import com.pingidentity.orchestrate.Node
 import com.pingidentity.utils.Result as PingResult
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Implements the generated [PingJourneyHostApi]: `configureJourney`/`start` build the native
- * `Journey` and cache the current node per `journeyId`; `next()` applies submitted callback
- * values onto the cached [ContinueNode] and advances the flow.
+ * `Journey` and cache the current node on its [JourneyHandle]; `next()` applies submitted callback
+ * values onto that cached node and advances the flow.
  */
 class JourneyHostApiImpl : PingJourneyHostApi {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** Most recent [ContinueNode] per journeyId, for future callback re-resolution. */
-    private val continueNodeMap = ConcurrentHashMap<String, ContinueNode>()
-
-    /** Serializes [next] per journeyId so a double-submit can't race two callback applications. */
-    private val nextMutexes = ConcurrentHashMap<String, Mutex>()
 
     override fun configureJourney(
         config: JourneyConfigMessage,
@@ -66,13 +55,18 @@ class JourneyHostApiImpl : PingJourneyHostApi {
     ) {
         scope.launch {
             val result = runCatching {
-                val journey = resolveJourney(journeyId)
-                val node = journey.start(name) {
-                    forceAuth = options.forceAuth
-                    noSession = options.noSession
-                }
-                setNode(journeyId, node)
-                JourneyNodeMapper.map(node)
+                val handle = resolveHandle(journeyId)
+                // Under the same lock as next() and an add-on's withItem, so a restart can't swap
+                // the node while either is still using the previous one.
+                handle.activeNode.startWith(
+                    start = {
+                        handle.journey.start(name) {
+                            forceAuth = options.forceAuth
+                            noSession = options.noSession
+                        }
+                    },
+                    mapped = { node, serial -> JourneyNodeMapper.map(node, serial) },
+                )
             }
             callback(result.classifyError(JourneyErrorCodes.START))
         }
@@ -80,22 +74,31 @@ class JourneyHostApiImpl : PingJourneyHostApi {
 
     override fun next(
         journeyId: String,
+        nodeSerial: Long,
         values: List<CallbackValueMessage?>,
         callback: (Result<NodeMessage>) -> Unit
     ) {
         scope.launch {
-            val mutex = nextMutexes.getOrPut(journeyId) { Mutex() }
-            val result = mutex.withLock {
-                runCatching {
+            val result = runCatching {
+                val handle = resolveHandle(journeyId)
+                // Same lock an add-on's withItem takes, so a double-submit can't race two callback
+                // applications and a collect can't race a submit.
+                handle.activeNode.withLock {
                     val currentNode =
-                        continueNodeMap[journeyId]
+                        handle.activeNode.current
                             ?: throw IllegalStateException(
                                 "No active ContinueNode found for journeyId=$journeyId"
                             )
+                    // The values were collected for the node carrying nodeSerial. If an earlier
+                    // submit of that node already advanced the Journey (a double tap), they must
+                    // not be applied to the node that is current now, nor advance it again. The
+                    // check is under the lock, so it also catches a submit queued behind another.
+                    handle.activeNode.requireSerial(nodeSerial)
                     JourneyCallbackValueApplier.apply(currentNode, values.filterNotNull())
                     val nextNode = currentNode.next()
-                    setNode(journeyId, nextNode)
-                    JourneyNodeMapper.map(nextNode)
+                    handle.activeNode.set(nextNode)
+                    // Read under the lock, right after set(), so it is the serial of this node.
+                    JourneyNodeMapper.map(nextNode, handle.activeNode.serial)
                 }
             }
             callback(result.classifyError(JourneyErrorCodes.NEXT))
@@ -108,28 +111,32 @@ class JourneyHostApiImpl : PingJourneyHostApi {
         callback: (Result<NodeMessage>) -> Unit
     ) {
         scope.launch {
-            val mutex = nextMutexes.getOrPut(journeyId) { Mutex() }
-            val result = mutex.withLock {
-                runCatching {
-                    JourneyResumeUri.requireSuspendedId(uri)
-                    val journey = resolveJourney(journeyId)
-                    when (val node = journey.resume(Uri.parse(uri.trim()))) {
-                        // A rejected resume (stale/used link) is a failed operation, not a node to
-                        // render — surfaced as a typed error. The previously cached node, if any,
-                        // is left untouched.
-                        is ErrorNode ->
-                            throw FlutterError(
-                                JourneyErrorCodes.RESUME,
-                                node.message.ifBlank { "The resume link was rejected by the server" },
-                                "exchange",
-                            )
-                        is FailureNode -> throw node.cause
-                        else -> {
-                            setNode(journeyId, node)
-                            JourneyNodeMapper.map(node)
+            val result = runCatching {
+                JourneyResumeUri.requireSuspendedId(uri)
+                val handle = resolveHandle(journeyId)
+                // Like start(), a resume replaces the active node: it runs under the same lock as
+                // next() and an add-on's withItem, and the node it replaces is closed once the new
+                // one is cached. A rejected resume throws inside the block, so the previously
+                // cached node, if any, is left untouched.
+                handle.activeNode.startWith(
+                    start = {
+                        when (val resumed = handle.journey.resume(Uri.parse(uri.trim()))) {
+                            // A rejected resume (stale/used link) is a failed operation, not a
+                            // node to render — surfaced as a typed error.
+                            is ErrorNode ->
+                                throw FlutterError(
+                                    JourneyErrorCodes.RESUME,
+                                    resumed.message.ifBlank {
+                                        "The resume link was rejected by the server"
+                                    },
+                                    "exchange",
+                                )
+                            is FailureNode -> throw resumed.cause
+                            else -> resumed
                         }
-                    }
-                }
+                    },
+                    mapped = { node, serial -> JourneyNodeMapper.map(node, serial) },
+                )
             }
             callback(result.classifyError(JourneyErrorCodes.RESUME))
         }
@@ -283,7 +290,7 @@ class JourneyHostApiImpl : PingJourneyHostApi {
                 if (handle.hasOidc) {
                     handle.journey.user()?.logout()
                 }
-                clearNodeState(journeyId)
+                handle.activeNode.clear()
                 true
             }
             callback(result.classifyError(JourneyErrorCodes.SIGN_OFF))
@@ -291,36 +298,24 @@ class JourneyHostApiImpl : PingJourneyHostApi {
     }
 
     override fun dispose(journeyId: String, callback: (Result<Unit>) -> Unit) {
-        callback(
-            runCatching { removeJourney(journeyId) }.classifyError(JourneyErrorCodes.DISPOSE)
-        )
+        scope.launch {
+            val result = runCatching { removeJourney(journeyId) }
+            callback(result.classifyError(JourneyErrorCodes.DISPOSE))
+        }
     }
-
-    private fun resolveJourney(journeyId: String) = resolveHandle(journeyId).journey
 
     private fun resolveHandle(journeyId: String): JourneyHandle =
         (CoreRuntime.journeyRegistry.resolve(journeyId) as? JourneyHandle)
             ?: throw IllegalStateException("Journey instance not found for id=$journeyId")
 
-    private fun setNode(journeyId: String, node: Node) {
-        if (node is ContinueNode) {
-            continueNodeMap[journeyId] = node
-        } else {
-            continueNodeMap.remove(journeyId)
-        }
-    }
-
-    private fun clearNodeState(journeyId: String) {
-        continueNodeMap.remove(journeyId)?.let { node ->
-            runCatching { node.close() }
-                .onFailure { Log.w(TAG, "Failed to close ContinueNode for journeyId=$journeyId", it) }
-        }
-    }
-
-    private fun removeJourney(journeyId: String) {
-        clearNodeState(journeyId)
-        nextMutexes.remove(journeyId)
+    /**
+     * Unregisters the Journey first, so no new add-on call can resolve it, then closes its node.
+     * [ActiveNodeState.clear] waits for an operation still running on that node.
+     */
+    private suspend fun removeJourney(journeyId: String) {
+        val handle = CoreRuntime.journeyRegistry.resolve(journeyId) as? JourneyHandle
         CoreRuntime.journeyRegistry.remove(journeyId)
+        handle?.activeNode?.clear()
     }
 
     private companion object {

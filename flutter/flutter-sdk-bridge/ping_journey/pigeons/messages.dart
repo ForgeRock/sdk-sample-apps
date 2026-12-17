@@ -158,6 +158,13 @@ class NodeMessage {
   List<CallbackMessage?>? callbacks;
   Map<String?, Object?>? input;
 
+  /// Identifies which native node this message describes (ContinueNode only). The native side
+  /// assigns a new, strictly increasing serial each time it caches a node, so a later call can say
+  /// *which* node it means: a submit through `next`, or an add-on callback addressing its live
+  /// native counterpart. A call that carries a serial other than the current one is rejected
+  /// instead of being applied to whatever node happens to be current.
+  int? nodeSerial;
+
   /// The AM session token (`tokenId`) carried on `SuccessNode.session.value`,
   /// present even when the Journey has no OIDC configuration. Empty native
   /// sessions (`EmptySession`) are mapped to null.
@@ -192,8 +199,14 @@ abstract class PingJourneyHostApi {
   @async
   NodeMessage start(String journeyId, String name, StartOptionsMessage options);
 
+  /// Submits [values] for the node that carries [nodeSerial] and returns the next node.
+  ///
+  /// [nodeSerial] names the exact node the values were collected for. If the Journey has moved on
+  /// since (an earlier submit of the same node already advanced it, or it was restarted), the call
+  /// is rejected with a `state` error instead of applying the values to whichever node is current
+  /// now — so a double submit can't skip a page or answer it with the wrong values.
   @async
-  NodeMessage next(String journeyId, List<CallbackValueMessage?> values);
+  NodeMessage next(String journeyId, int nodeSerial, List<CallbackValueMessage?> values);
 
   /// Resumes a suspended Journey (e.g. from an emailed magic link) from [uri], which must carry
   /// the `suspendedId` query parameter, and returns the next node. Throws a typed error when

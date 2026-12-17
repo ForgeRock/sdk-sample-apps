@@ -11,6 +11,7 @@ import com.pingidentity.flutter.core.mapper.JsonBridgeMapper
 import com.pingidentity.flutter.journey.CallbackMessage
 import com.pingidentity.flutter.journey.NodeMessage
 import com.pingidentity.flutter.journey.NodeType
+import com.pingidentity.flutter.journey.callback.JourneyCallbackLookup
 import com.pingidentity.journey.callback.AbstractValidatedCallback
 import com.pingidentity.journey.callback.AttributeInputCallback
 import com.pingidentity.journey.plugin.AbstractCallback
@@ -49,16 +50,27 @@ import kotlinx.serialization.json.jsonPrimitive
  * passthrough blob.
  */
 internal object JourneyNodeMapper {
-    fun map(node: Node): NodeMessage =
+    /**
+     * [nodeSerial] is the serial `ActiveNodeState` assigned when it cached [node]; it goes on the
+     * wire for a [ContinueNode] only, so Dart can say which node a callback came from.
+     */
+    fun map(node: Node, nodeSerial: Long? = null): NodeMessage =
         when (node) {
             is ContinueNode ->
-                NodeMessage(
-                    type = NodeType.CONTINUE_NODE,
-                    header = node.header,
-                    pageDescription = node.description,
-                    stage = node.stage,
-                    callbacks = mapCallbacks(node),
-                )
+                try {
+                    NodeMessage(
+                        type = NodeType.CONTINUE_NODE,
+                        header = node.header,
+                        pageDescription = node.description,
+                        stage = node.stage,
+                        callbacks = mapCallbacks(node),
+                        nodeSerial = nodeSerial,
+                    )
+                } catch (e: IllegalStateException) {
+                    // A callback with no `"type"` can't be addressed on the wire. Report it as a
+                    // failure node with the reason, the same as iOS, instead of failing the call.
+                    NodeMessage(type = NodeType.FAILURE_NODE, cause = e.message ?: e.toString())
+                }
             is SuccessNode ->
                 NodeMessage(
                     type = NodeType.SUCCESS_NODE,
@@ -82,20 +94,12 @@ internal object JourneyNodeMapper {
     private fun mapCallbacks(node: ContinueNode): List<CallbackMessage> {
         val typeCounts = mutableMapOf<String, Int>()
         return node.callbacks.map { callback ->
-            val type = callbackType(callback)
+            val type = JourneyCallbackLookup.callbackType(callback)
             val index = typeCounts.getOrDefault(type, 0)
             typeCounts[type] = index + 1
             mapCallback(callback, type, index.toLong())
         }
     }
-
-    /**
-     * The server-registered `"type"` string from [AbstractCallback.json], stable across R8/proguard
-     * minification — unlike [Any.javaClass]'s `simpleName`, which is obfuscated in a minified build.
-     */
-    private fun callbackType(callback: Callback): String =
-        (callback as AbstractCallback).json["type"]?.jsonPrimitive?.content
-            ?: throw IllegalStateException("Callback is missing a \"type\" field: $callback")
 
     private fun mapCallback(callback: Callback, type: String, index: Long): CallbackMessage {
         var message = CallbackMessage(type = type, index = index)

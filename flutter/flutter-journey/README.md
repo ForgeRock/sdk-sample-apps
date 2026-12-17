@@ -18,6 +18,10 @@ Advanced Identity Cloud authentication Journey. It demonstrates:
   state that auto-advances after the server-specified interval) and `SuspendedTextOutputCallback`
   (a message that holds the journey until the user opens an emailed link). The shared Next button
   is hidden for all three.
+- Device profile collection (`ping_device_profile`): an automatic "Gathering device profile…" step
+  that collects the profile and advances the journey. The shared Next button is hidden for it too,
+  so the journey only advances once the profile was collected; if the collection fails (iOS, for
+  example, when location access is denied) the error is shown and the step offers "Try again".
 - Resuming a journey suspended by an Email Suspend node from the emailed link (deep link).
 - Advancing the flow (`next()`) and recovering from an `ErrorNode`/`FailureNode` via a "Try Again"
   button.

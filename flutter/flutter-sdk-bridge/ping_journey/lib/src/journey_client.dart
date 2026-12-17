@@ -81,12 +81,20 @@ class JourneyClient {
   }
 
   /// Submits the current [node]'s callback values and returns the next node.
+  ///
+  /// The values go to the node they were collected for ([ContinueNode.nodeSerial]), never to
+  /// whichever node is current. So submitting the same node twice — a double tap, or a retry after
+  /// the first call already succeeded — is rejected with a [PingException] of type `state` on the
+  /// second call, instead of skipping the page that came next. Submit the node the Journey returned
+  /// last; a node built by hand (it has no real serial) is rejected the same way.
   Future<JourneyNode> next(ContinueNode node) async {
     final values = node.callbacks
         .map((callback) => callback.toValue())
         .whereType<CallbackValueMessage>()
         .toList();
-    final message = await _guard(() => _hostApi.next(_journeyId, values));
+    final message = await _guard(
+      () => _hostApi.next(_journeyId, node.nodeSerial, values),
+    );
     return NodeMapper.map(message, _journeyId);
   }
 
