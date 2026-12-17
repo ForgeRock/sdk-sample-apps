@@ -46,3 +46,12 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Sign-in providers for `ping_external_idp`. The native `external-idp` artifact declares the Google
+    // and Facebook SDKs `compileOnly`, so they are not brought in and the app has to bring them.
+    // Versions match the native Ping Android SDK 2.2.0.
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.facebook.android:facebook-login:18.1.3")
+}
