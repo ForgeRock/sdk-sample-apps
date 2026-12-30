@@ -28,8 +28,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.withContext
+import org.junit.jupiter.api.Timeout
 
 /**
  * Unit tests for [ExternalIdpHostApiImpl]: that each call finds the right callback on the right
@@ -343,14 +342,17 @@ class ExternalIdpHostApiImplTest {
     }
 
     @Test
+    @Timeout(10) // seconds: a future regression fails fast instead of hanging the build
     fun `no reply is sent when the plugin detaches mid-sign-in`() = runBlocking {
         // The real detach path: the scope is cancelled while the sign-in is suspended, the
         // coroutine ends as cancelled, and there is no channel left to reply on. The authorizer
         // observes the cancellation (its await throws), which is what proves the sign-in coroutine
         // was cancelled; the impl's own reply to the dead channel is unreachable from a test.
+        val started = CompletableDeferred<Unit>()
         val detached = CompletableDeferred<Throwable?>()
         authorizer = IdpAuthorizer { _, _ ->
             try {
+                started.complete(Unit) // signal that the sign-in is about to suspend
                 awaitCancellation()
                 Result.success(IdpResult("t"))
             } catch (e: java.util.concurrent.CancellationException) {
@@ -367,8 +369,9 @@ class ExternalIdpHostApiImplTest {
         val call = launch(Dispatchers.Unconfined) {
             impl.authorize(journeyId, 1, 0, null) { replied = true }
         }
-        // Let the sign-in reach its suspension point, then detach the engine.
-        withContext(Dispatchers.Unconfined) { yield() }
+        // The sign-in runs on another dispatcher, so wait for its signal rather than yielding:
+        // shutting down before it suspends would cancel it before the authorizer ever ran.
+        started.await()
         impl.shutdown()
         call.join()
 

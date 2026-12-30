@@ -47,6 +47,14 @@
         <meta-data
             android:name="com.facebook.sdk.ClientToken"
             android:value="@string/facebook_client_token" />
+        <!-- The Facebook SDK logs app events and collects the advertising ID by default. This
+             sample turns both off; remove these two entries if your app wants them. -->
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
+            android:value="false" />
         <!-- Receives the redirect when Facebook Login falls back to a Custom Tab. -->
         <activity
             android:name="com.facebook.CustomTabActivity"

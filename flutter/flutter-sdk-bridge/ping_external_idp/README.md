@@ -119,6 +119,9 @@ The app needs `minSdk 29` or higher, which the native SDK requires. Flutter's ow
    ```xml
    <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id" />
    <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token" />
+   <!-- On by default in the Facebook SDK; set to false unless your app wants them (see Privacy). -->
+   <meta-data android:name="com.facebook.sdk.AutoLogAppEventsEnabled" android:value="false" />
+   <meta-data android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled" android:value="false" />
    <activity android:name="com.facebook.CustomTabActivity" android:exported="true">
        <intent-filter>
            <action android:name="android.intent.action.VIEW" />
@@ -209,6 +212,8 @@ Two platform differences to know about:
 ## Privacy
 
 The bridge never logs a provider token, and no token is returned to Dart. Your app's iOS `PrivacyInfo.xcprivacy` and store privacy answers are yours to make, including the identifiers and sign-in data the providers you enable collect.
+
+**Facebook collects data by default.** The Facebook SDK logs app events (`com.facebook.sdk.AutoLogAppEventsEnabled`) and collects the advertising ID (`com.facebook.sdk.AdvertiserIDCollectionEnabled`) unless you set both to `false` in `AndroidManifest.xml`, as the Facebook step above does. The `flutter-journey` sample disables both. On iOS the equivalent `Info.plist` keys are `FacebookAutoLogAppEventsEnabled` and `FacebookAdvertiserIDCollectionEnabled`.
 
 ## Tests
 

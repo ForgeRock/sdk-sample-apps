@@ -113,7 +113,9 @@ come from the server, so no Dart flag is needed.
    | Facebook | `facebook_app_id`, `facebook_client_token`, `fb_login_protocol_scheme` in [`android/app/src/main/res/values/strings.xml`](android/app/src/main/res/values/strings.xml) | `FacebookAppID`, `FacebookClientToken` and the `fb<app id>` URL scheme in `Info.plist` |
    | Apple | A Services ID and return URL (it signs in through the browser; see below) | The Sign in with Apple capability, already declared in [`ios/Runner/Runner.entitlements`](ios/Runner/Runner.entitlements) |
 
-   The Android provider SDKs are already in `android/app/build.gradle.kts`.
+   The Android provider SDKs are already in `android/app/build.gradle.kts`. The Facebook SDK logs app
+   events and collects the advertising ID by default; the sample's `AndroidManifest.xml` turns both off
+   (`AutoLogAppEventsEnabled`, `AdvertiserIDCollectionEnabled`). Remove those entries if your app wants them.
 4. **Signing for a device (iOS).** Because of the Sign in with Apple entitlement, a device build needs a
    provisioning profile that includes the capability. Automatic signing for a team that can create one is
    enough; to build without Apple sign-in, remove `CODE_SIGN_ENTITLEMENTS` from the Runner target.
