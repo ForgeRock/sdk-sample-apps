@@ -7,6 +7,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:ping_device_profile/ping_device_profile.dart';
+import 'package:ping_external_idp/ping_external_idp.dart';
 import 'package:ping_journey/ping_journey.dart';
 import 'package:provider/provider.dart';
 
@@ -17,11 +18,13 @@ import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/bool
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/choice_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/confirmation_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/device_profile_callback_view.dart';
+import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/idp_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/kba_create_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/name_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/number_attribute_input_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/password_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/polling_wait_callback_view.dart';
+import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/select_idp_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/string_attribute_input_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/suspended_text_output_callback_view.dart';
 import 'package:flutter_journey/ui/features/journey/views/widgets/callbacks/terms_and_conditions_callback_view.dart';
@@ -77,6 +80,7 @@ class _JourneyViewState extends State<JourneyView> {
               ContinueNode() => _ContinueNodeView(
                 node: node,
                 viewModel: viewModel,
+                onRestart: widget.onRestart,
               ),
               ErrorNode() => _ErrorBanner(
                 message: node.message,
@@ -96,27 +100,58 @@ class _JourneyViewState extends State<JourneyView> {
 }
 
 class _ContinueNodeView extends StatelessWidget {
-  const _ContinueNodeView({required this.node, required this.viewModel});
+  const _ContinueNodeView({
+    required this.node,
+    required this.viewModel,
+    required this.onRestart,
+  });
 
   final ContinueNode node;
   final JourneyViewModel viewModel;
 
+  /// Used when starting the journey over is not possible from the view model, which only happens
+  /// before any journey was started: sends the user back to choose a journey.
+  final VoidCallback onRestart;
+
+  /// Starts the journey over so the user can pick a different identity provider, falling back to
+  /// [onRestart] when there is no journey to restart.
+  ///
+  /// Does nothing while another request is in flight: `restart` also returns `false` for that, and
+  /// that must not send the user away from a journey that is still running.
+  Future<void> _chooseAnotherProvider() async {
+    if (viewModel.loading) return;
+    final restarted = await viewModel.restart();
+    if (!restarted) onRestart();
+  }
+
   /// Whether the shared Next button is offered. Callbacks that submit or advance the node
-  /// themselves (a confirmation button, a polling timer, a device profile collection) or hold it
-  /// until something else happens (a suspended journey waiting for its emailed link) suppress it.
-  /// This mirrors the Kotlin and SwiftUI samples' `showNext` logic, which hide it for Confirmation
-  /// and SuspendedTextOutput; PollingWait is suppressed here too, since a manual Next would race
-  /// its auto-advance.
+  /// themselves (a confirmation button, a polling timer, a device profile collection, an identity
+  /// provider's sign-in) or hold it until something else happens (a suspended journey waiting for
+  /// its emailed link) suppress it. This mirrors the Kotlin and SwiftUI samples' `showNext` logic,
+  /// which hide it for Confirmation, SuspendedTextOutput and IdPCallback; PollingWait is suppressed
+  /// here too, since a manual Next would race its auto-advance.
   ///
   /// DeviceProfile is suppressed so the journey can only advance once the profile was collected:
   /// with Next shown, a failed collection could be skipped, and the journey would continue without
   /// the profile. The view offers "Try again" instead.
+  ///
+  /// A node that offers a choice of providers keeps it only when the choice includes local
+  /// authentication: Next is how the user takes the journey's own username-and-password path, next
+  /// to the provider buttons. With social providers only, a provider button is the whole answer, and
+  /// Next would submit the node without one. A choice with no providers at all keeps Next, so the
+  /// user is never left with nothing to tap.
   static bool _showNext(ContinueNode node) => !node.callbacks.any(
     (callback) =>
         callback is ConfirmationCallback ||
         callback is PollingWaitCallback ||
         callback is SuspendedTextOutputCallback ||
-        callback is DeviceProfileCallback,
+        callback is DeviceProfileCallback ||
+        callback is IdpCallback ||
+        (callback is SelectIdpCallback &&
+            callback.providers.isNotEmpty &&
+            !callback.providers.any(
+              (provider) => provider.isLocalAuthentication,
+            )),
   );
 
   @override
@@ -219,6 +254,17 @@ class _ContinueNodeView extends StatelessWidget {
                   collect: () async =>
                       await viewModel.collectDeviceProfile(callback) &&
                       viewModel.error == null,
+                ),
+                SelectIdpCallback() => SelectIdpCallbackView(
+                  callback: callback,
+                  enabled: !viewModel.loading,
+                  onSelected: (provider) =>
+                      viewModel.selectIdp(callback, provider),
+                ),
+                IdpCallback() => IdpCallbackView(
+                  callback: callback,
+                  signIn: () => viewModel.signInWithIdp(callback),
+                  onChooseAnother: _chooseAnotherProvider,
                 ),
                 AddOnCallback() => TextOutputCallbackView(
                   callback: TextOutputCallback(

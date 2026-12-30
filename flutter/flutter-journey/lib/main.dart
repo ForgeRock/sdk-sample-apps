@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:provider/provider.dart';
 
+import 'package:flutter_journey/config/env.dart';
 import 'package:flutter_journey/data/journey_repository.dart';
 import 'package:flutter_journey/routing/router.dart';
 import 'package:flutter_journey/ui/core/theme/app_theme.dart';
@@ -33,8 +34,10 @@ class FlutterJourneyApp extends StatelessWidget {
           dispose: (_, repo) => repo.dispose(),
         ),
         ChangeNotifierProvider(
-          create: (context) =>
-              JourneyViewModel(repository: context.read<JourneyRepository>()),
+          create: (context) => JourneyViewModel(
+            repository: context.read<JourneyRepository>(),
+            idpRedirectUri: Env.redirectUri,
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) =>

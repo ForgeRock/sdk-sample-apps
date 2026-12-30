@@ -39,6 +39,9 @@ dependencies:
   ping_device_profile:
     path: ../flutter-sdk-bridge/ping_device_profile
 
+  ping_external_idp:
+    path: ../flutter-sdk-bridge/ping_external_idp
+
   ping_oidc:
     path: ../flutter-sdk-bridge/ping_oidc
 
